@@ -42,8 +42,7 @@ int
 isatty(int fd)
 {
     unsigned char opts[32];
-    if (_os_getstt_buf(fd, OS9_SS_OPT, opts, sizeof opts) != 0) {
-        __os9_errno(errno);
+    if (OS9_RESULT(_os_getstt_buf(fd, OS9_SS_OPT, opts, sizeof opts)) != 0) {
         return 0;
     }
     if (opts[0] != 0) {

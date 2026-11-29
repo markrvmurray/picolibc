@@ -44,8 +44,8 @@ write(int fd, const void *buf, size_t count)
     if (count > 0x7FFF)
         count = 0x7FFF;
     n = (int)count;
-    if (_os_write(fd, buf, &n) != 0)
-        return __os9_errno(errno);
+    if (OS9_RESULT(_os_write(fd, buf, &n)) != 0)
+        return -1;
     return n;
 }
 
@@ -58,7 +58,7 @@ __os9_text_write(int fd, const void *buf, size_t count)
     if (count > 0x7FFF)
         count = 0x7FFF;
     n = (int)count;
-    if (_os_writeln(fd, buf, &n) != 0)
-        return __os9_errno(errno);
+    if (OS9_RESULT(_os_writeln(fd, buf, &n)) != 0)
+        return -1;
     return n;
 }

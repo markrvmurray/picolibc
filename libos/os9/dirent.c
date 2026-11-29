@@ -51,8 +51,7 @@ opendir(const char *name)
     DIR *dir;
     int path_num;
 
-    if (_os_open(name, OS9_DIR | OS9_READ, &path_num) != 0) {
-        __os9_errno(errno);
+    if (OS9_RESULT(_os_open(name, OS9_DIR | OS9_READ, &path_num)) != 0) {
         return 0;
     }
     dir = malloc(sizeof(DIR));
@@ -75,8 +74,7 @@ readdir(DIR *dir)
 
     for (;;) {
         n = OS9_DIRENT_SIZE;
-        if (_os_read(dir->fd, ent, &n) != 0) {
-            __os9_errno(errno);
+        if (OS9_RESULT(_os_read(dir->fd, ent, &n)) != 0) {
             return 0;
         }
         if (n != OS9_DIRENT_SIZE)

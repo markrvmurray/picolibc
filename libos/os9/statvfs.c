@@ -102,8 +102,12 @@ read_device(int dev, struct statvfs *buf)
     unsigned long total, map_bytes, per_cluster, avail;
     int n = sizeof id;
 
-    if (_os_read(dev, id, &n) != 0 || n != sizeof id)
-        return __os9_errno(errno);
+    if (OS9_RESULT(_os_read(dev, id, &n)) != 0)
+        return -1;
+    if (n != sizeof id) {
+        errno = EIO;
+        return -1;
+    }
     total = ((unsigned long)id[DD_TOT] << 16) |
             ((unsigned long)id[DD_TOT + 1] << 8) | id[DD_TOT + 2];
     map_bytes = ((unsigned long)id[DD_MAP] << 8) | id[DD_MAP + 1];
@@ -114,8 +118,8 @@ read_device(int dev, struct statvfs *buf)
     xu.path = (unsigned char)dev;
     xu.fn = 0;
     xu.pos = OS9_SECTOR;                        /* the bitmap starts at LSN 1 */
-    if (__os9_seek(&xu) != 0)
-        return __os9_errno(errno);
+    if (OS9_RESULT(__os9_seek(&xu)) != 0)
+        return -1;
     avail = count_free(dev, map_bytes) * per_cluster;
     /* The bitmap is a whole number of bytes, so its last bits can describe
      * clusters the disk does not have; format marks them allocated, but do

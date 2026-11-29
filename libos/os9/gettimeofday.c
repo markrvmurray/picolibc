@@ -46,8 +46,8 @@ gettimeofday(struct timeval *__restrict tv, void *__restrict tz)
     unsigned char t[6];
     struct tm tm;
     (void)tz;
-    if (_os_time(t) != 0)
-        return __os9_errno(errno);
+    if (OS9_RESULT(_os_time(t)) != 0)
+        return -1;
     tm.tm_year = t[0];
     tm.tm_mon = t[1] - 1;
     tm.tm_mday = t[2];

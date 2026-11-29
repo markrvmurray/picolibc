@@ -83,8 +83,8 @@ __os9_fstat(int fd, struct stat *st)
     st->st_nlink = 1;
     st->st_atime = st->st_mtime = st->st_ctime = 0;
     if (is_file) {
-        if (__os9_getstt_xu(&xu) != 0)
-            return __os9_errno(errno);
+        if (OS9_RESULT(__os9_getstt_xu(&xu)) != 0)
+            return -1;
         st->st_size = (off_t)xu.pos;
         st->st_mode = S_IFREG | 0644;
         /* The file descriptor sector carries the attributes, the link count

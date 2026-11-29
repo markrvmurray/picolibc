@@ -51,14 +51,14 @@ lseek(int fd, off_t offset, int whence)
         break;
     case SEEK_CUR:
         xu.fn = OS9_SS_POS;
-        if (__os9_getstt_xu(&xu) != 0)
-            return __os9_errno(errno);
+        if (OS9_RESULT(__os9_getstt_xu(&xu)) != 0)
+            return -1;
         base = xu.pos;
         break;
     case SEEK_END:
         xu.fn = OS9_SS_SIZE;
-        if (__os9_getstt_xu(&xu) != 0)
-            return __os9_errno(errno);
+        if (OS9_RESULT(__os9_getstt_xu(&xu)) != 0)
+            return -1;
         base = xu.pos;
         break;
     default:
@@ -68,7 +68,7 @@ lseek(int fd, off_t offset, int whence)
 
     xu.fn = 0;
     xu.pos = base + (unsigned long)offset;
-    if (__os9_seek(&xu) != 0)
-        return __os9_errno(errno);
+    if (OS9_RESULT(__os9_seek(&xu)) != 0)
+        return -1;
     return (off_t)xu.pos;
 }

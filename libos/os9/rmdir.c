@@ -90,7 +90,7 @@ int
 rmdir(const char *path)
 {
     unsigned char fdsec[FD_SEG];
-    int fd, err, keep;
+    int fd, err;
 
     err = _os_open(path, OS9_DIR | OS9_UPDATE, &fd);
     if (err != 0)
@@ -115,12 +115,10 @@ rmdir(const char *path)
 
     /* Better a directory that would not go than a directory that is no
      * longer one. */
-    keep = errno;
     if (_os_open(path, OS9_UPDATE, &fd) == 0) {
         if (_os_getstt_buf(fd, OS9_SS_FD, fdsec, sizeof fdsec) == 0)
             (void)set_dir_bit(fd, fdsec, 1);
         _os_close(fd);
     }
-    errno = keep;
-    return -1;
+    return __os9_errno(err);
 }

@@ -45,7 +45,7 @@ read(int fd, void *buf, size_t count)
     if (count > 0x7FFF)
         count = 0x7FFF;
     n = (int)count;
-    if (_os_read(fd, buf, &n) != 0)
-        return __os9_errno(errno);
+    if (OS9_RESULT(_os_read(fd, buf, &n)) != 0)
+        return -1;
     return n;
 }

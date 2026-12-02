@@ -52,15 +52,23 @@
  * name the same plain int (no TLS on this target); hide the header's
  * declaration behind the macro. */
 #include <os9.h>
+#if !defined(NITROS9_OS_CALLS_ABI) || NITROS9_OS_CALLS_ABI < 2
+#error "OS-9 needs OS-call ABI 2: rebuild the LLVM OS-9 runtime with shared nitros9-c-libs calls and regenerate the cross file"
+#endif
 
-/* Turn an OS-9 error code into errno and -1 (the shims have already left
- * the OS-9 code in errno; overwrite it with the POSIX value). */
+/* Translate a returned OS-9 code into POSIX errno and -1. Direct kernel
+ * bindings leave errno unchanged. */
 int __os9_errno(int os9_code);
 
 /* Descriptor-backed stdio text output; raw write remains byte-preserving. */
 ssize_t __os9_text_write(int fd, const void *buf, size_t count);
 
 /* A call that returns 0 or an OS-9 code, as a POSIX -1/errno result. */
-#define OS9_RESULT(call) ((call) == 0 ? 0 : __os9_errno(errno))
+static inline int
+__os9_result(int code)
+{
+    return code == 0 ? 0 : __os9_errno(code);
+}
+#define OS9_RESULT(call) __os9_result(call)
 
 #endif /* _OS9_PRIVATE_H_ */

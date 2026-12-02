@@ -53,7 +53,7 @@
  * declaration behind the macro. */
 #include <os9.h>
 #if !defined(NITROS9_OS_CALLS_ABI) || NITROS9_OS_CALLS_ABI < 2
-#error "OS-9 requires canonical nitros9-c-libs OS-call ABI 2 or newer"
+#error "OS-9 needs OS-call ABI 2: rebuild the LLVM OS-9 runtime with shared nitros9-c-libs calls and regenerate the cross file"
 #endif
 
 /* Translate a returned OS-9 code into POSIX errno and -1. Direct kernel

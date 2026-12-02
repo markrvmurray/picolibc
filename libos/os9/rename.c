@@ -60,12 +60,13 @@ find_and_write(int fd, const char *from, const char *to)
     char name[OS9_DIRENT_NAME + 1];
     struct __os9_xu xu = { (unsigned char)fd, 0, 0 };
     unsigned long pos = 0;
-    int n, len, i;
+    int n, len, i, err;
 
     for (;;) {
         n = OS9_DIRENT_SIZE;
-        if (_os_read(fd, entry, &n) != 0)
-            return errno;
+        err = _os_read(fd, entry, &n);
+        if (err != 0)
+            return err;
         if (n != OS9_DIRENT_SIZE)
             return OS9_E_PNNF;          /* the name is not in there */
         if (entry[0] != 0) {
@@ -89,11 +90,13 @@ find_and_write(int fd, const char *from, const char *to)
     entry[len - 1] |= 0x80;
 
     xu.pos = pos;
-    if (__os9_seek(&xu) != 0)
-        return errno;
+    err = __os9_seek(&xu);
+    if (err != 0)
+        return err;
     n = OS9_DIRENT_SIZE;
-    if (_os_write(fd, entry, &n) != 0)
-        return errno;
+    err = _os_write(fd, entry, &n);
+    if (err != 0)
+        return err;
     return 0;
 }
 

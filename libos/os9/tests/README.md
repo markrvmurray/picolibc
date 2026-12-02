@@ -11,10 +11,9 @@ Run the host regression against the shared library's declarations:
 bash libos/os9/tests/run-errno-bindings.sh /path/to/nitros9-c-libs
 ```
 
-It compiles the real read/write/close adapters against stubs that leave
-errno unchanged. Six assertions check failure translation to EBADF,
-successful byte counts, preserved errno on success, and single evaluation.
-
-The target OS-9 objects and the same contract probe were also built with
-LLVM MC6809 and executed in NitrOS-9 under MAME. The underlying kernel's
-16-bit transfer limits are unchanged.
+It compiles the real read/write/close/rename/rmdir adapters against native
+stubs that leave errno unchanged. It checks error translation, successful
+byte counts, errno preservation on success, and single evaluation. Directory
+cases inject read, seek and write failures during rename, and a delete
+failure during rmdir, each with errno initially zero and stale. The rmdir
+case also checks that the directory attribute is restored after failure.

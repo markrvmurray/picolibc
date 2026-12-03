@@ -289,6 +289,10 @@ level_opts() {
     # for lldb/gdb walks while still doing safe peepholes.  Useful for
     # the bug-#222 lldb-on-MAME workflow when an HD6309-specific
     # codegen issue needs source-level stepping.
+    # Unoptimised code on the 6309: every local and every argument in a stack
+    # slot, which no other 6309 level has, and which is where a wrongly ordered
+    # load through a just-stored pointer went unseen.
+    O0-hd6309)              echo "-Doptimization=0 -Dc_args=-mcpu=hd6309 -Dcpp_args=-mcpu=hd6309 -Dc_link_args=-mcpu=hd6309 -Dcpp_link_args=-mcpu=hd6309" ;;
     Og-hd6309)              echo "-Doptimization=g -Dc_args=-mcpu=hd6309 -Dcpp_args=-mcpu=hd6309 -Dc_link_args=-mcpu=hd6309 -Dcpp_link_args=-mcpu=hd6309" ;;
 
     # ---- HD6309 + FP ----
@@ -690,7 +694,7 @@ O0,O1,O2,O3,Og,Os,Oz,Ofast,\
 O2-lto,O3-lto,Os-lto,Os-lto-dp,\
 O0-fp,O1-fp,O2-fp,O3-fp,Og-fp,Os-fp,Oz-fp,Ofast-fp,\
 Os-lto-fp,\
-O2-hd6309,Og-hd6309,Os-hd6309,Os-lto-hd6309,Os-lto-hd6309-dp,\
+O0-hd6309,O2-hd6309,Og-hd6309,Os-hd6309,Os-lto-hd6309,Os-lto-hd6309-dp,\
 O2-hd6309-fp,Og-lto-hd6309-fp,Os-hd6309-fp,Os-lto-hd6309-fp,\
 os9-Os,os9-Os-fp,os9-Os-hd6309"
 # 2026-05-09 expansion: previously 12 levels.  Now 28 levels:
@@ -702,7 +706,8 @@ os9-Os,os9-Os-fp,os9-Os-hd6309"
 #   - HD6309 + FP:         O2/Og-lto/Os/Os-lto-hd6309-fp   (4, all new — Og-lto is FP-debugger)
 #
 # 2026-12-03: plus Os-lto-dp and Os-lto-hd6309-dp, the two LTO levels again
-# with direct-page allocation switched on.
+# with direct-page allocation switched on.  And O0-hd6309: unoptimised
+# code had been run on the 6809 only.
 #
 # Many of the FP non-LTO and HD6309-FP levels are expected to BUILDFAIL
 # (Bug #237 surfaces them in the ledger now).  The point of the

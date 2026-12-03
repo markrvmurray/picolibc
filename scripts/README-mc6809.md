@@ -125,7 +125,8 @@ stack: `-fp` (libm + stdio-float), `-lto` and `-hd6309` (6309 ISA), e.g.
 `builddir-mc6809-Os-lto-hd6309-fp`. `-dp` on an LTO level (`Os-lto-dp`,
 `Os-lto-hd6309-dp`) links with `-mlto-dp=64`, so the compiler puts global
 variables in the direct page; each is its plain LTO level again with that
-one flag, to compare against. The 6309 levels run on usim unless
+one flag, to compare against. `O0-hd6309` is the 6309 unoptimised, where
+every local and argument lives in a stack slot. The 6309 levels run on usim unless
 `BENCH_HD6309_BACKEND=mame`, and the ledger records them as `-hd6309-usim`
 or `-hd6309-mame` to match.
 

@@ -25,6 +25,9 @@ tests_mc6809_dp = [
   'test-dp-static-local',
   'test-dp-mixed',
   'test-dp-loop',
+  # An array reached at run-time and constant indexes: the constant ones are
+  # accesses at an offset, which once compiled to a trap.
+  'test-dp-array',
   # Bug #161 Phase 1 / 1.5 sentinel — corner cases for HD6309-MULD
   # __mulhi3 / __mulsi3. Lives here for now (no FP, integer-only, runs
   # under the same MC6809-only gating).

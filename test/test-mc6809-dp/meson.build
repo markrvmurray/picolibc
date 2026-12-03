@@ -38,6 +38,9 @@ tests_mc6809_dp = [
   # flag (CC.V) must be captured to a byte at the producer, since a spilled
   # sum's store-back clears V before a live-V branch reads it (INT16_MIN edge).
   'test-saddo-overflow',
+  # A branch on one byte of a product, a word or a sum, after an instruction
+  # that set the flags from all sixteen bits: the byte needs its own test.
+  'test-flags-of-part',
 ]
 
 # The vector table belongs to the bare-metal start-up code. An OS-9 module

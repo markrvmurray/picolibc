@@ -6,7 +6,7 @@
 # It takes a published llvm-mc6809 toolchain (the compiler is not built
 # here: that is two hours, and llvm-mc6809's own CI does it), builds usim,
 # and runs the bench at a few levels chosen to cover what the full bench's
-# thirty-one cover between them: unoptimised and size-optimised code, LTO,
+# thirty-four cover between them: unoptimised and size-optimised code, LTO,
 # floating point, and the HD6309.  The bench's exit status is the verdict.
 #
 # What it does not do:
@@ -62,7 +62,7 @@ jobs:
       # llvm-mc6809's own CI: the simulator a release was checked on.  Move
       # the two together.
       USIM_REPO: markrvmurray/usim
-      USIM_SHA: bf2e69d9e99ffb6dccd02854a0abcabc022ba912
+      USIM_SHA: 2fbbd332f6c22c716d34ec4714d1d37e2f934597
 
       # Plain 6809 with no optimisation and with -Os, LTO with floating
       # point, and the HD6309.
@@ -116,7 +116,10 @@ jobs:
           # system.  -Werror is dropped, as in llvm-mc6809's CI: a warning
           # from a newer g++ than the one this was written against must not
           # fail the build of a test tool.
-          make -C _deps/usim -j "$(nproc)" usim09batch \
+          # VIDEO=0 keeps SDL2 and the Pico-Thing's video firmware out of
+          # the makefile's sight: they belong to usim09pt, which is not
+          # built here.
+          make -C _deps/usim -j "$(nproc)" VIDEO=0 usim09batch \
               CXX='g++ --std=c++20 -Wall -Wextra'
           echo "USIM=$GITHUB_WORKSPACE/_deps/usim" >> "$GITHUB_ENV"
           # The bench appends to a ledger; here it is a scratch file, there

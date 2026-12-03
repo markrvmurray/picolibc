@@ -41,6 +41,10 @@ tests_mc6809_dp = [
   # A branch on one byte of a product, a word or a sum, after an instruction
   # that set the flags from all sixteen bits: the byte needs its own test.
   'test-flags-of-part',
+  # The sign or zero-ness of a value just loaded, stored, added, shifted or
+  # returned, at every overflow edge: what a compare with zero may be left
+  # out after, and what a shorter test may stand in for.
+  'test-compare-zero',
 ]
 
 # The vector table belongs to the bare-metal start-up code. An OS-9 module

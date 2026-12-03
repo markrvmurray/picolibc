@@ -33,6 +33,7 @@
  */
 
 /* Test that valid POSIX timezone strings are correctly parsed by tzset(3). */
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -229,6 +230,32 @@ assert_equal(int lhs, int rhs, const char *msg)
     }
 }
 
+#define SKIP_TEST 77
+
+/*
+ * Select a zone.  setenv allocates whenever the new value is longer than
+ * the one it replaces, and a target with a very small heap can run out
+ * part-way through the vectors.  TZ then keeps its previous value, and
+ * every check that follows would be made against the wrong zone.  That
+ * says nothing about tzset, so the test reports that it could not run --
+ * unless a check has already failed, which is still a failure.
+ */
+static void
+set_timezone(const char *tzstr)
+{
+    if (setenv("TZ", tzstr, 1) != 0) {
+        if (failed)
+            exit(failed);
+        if (errno == ENOMEM) {
+            printf("Skipping: no memory to set TZ to \"%s\"\n", tzstr);
+            exit(SKIP_TEST);
+        }
+        printf("setenv failed for TZ = \"%s\": errno %d\n", tzstr, errno);
+        exit(1);
+    }
+    tzset();
+}
+
 static void
 test_TimezoneStrings(void)
 {
@@ -237,8 +264,7 @@ test_TimezoneStrings(void)
     for (size_t i = 0; i < (sizeof(test_timezones) / sizeof(struct tz_test)); ++i) {
         struct tz_test ptr = test_timezones[i];
 
-        setenv("TZ", ptr.tzstr, 1);
-        tzset();
+        set_timezone(ptr.tzstr);
 
         snprintf(buffer, 128, "winter time, timezone = \"%s\"", ptr.tzstr);
 
@@ -265,8 +291,7 @@ test_RuleTimes(void)
         struct rule_test ptr = test_rules[i];
         struct tm        tm;
 
-        setenv("TZ", ptr.tzstr, 1);
-        tzset();
+        set_timezone(ptr.tzstr);
         localtime_r(&ptr.utc, &tm);
 
         snprintf(buffer, 128, "tm_isdst at %lld, timezone = \"%s\"", (long long)ptr.utc, ptr.tzstr);

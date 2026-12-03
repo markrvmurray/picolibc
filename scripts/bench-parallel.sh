@@ -98,6 +98,7 @@ LLVM_BUILD_SUBDIR=${LLVM_BUILD_SUBDIR:-llvm/cmake-build-debug-system}
 # below follow.  Without it, nothing changes.
 if [ -n "${MC6809_TOOLCHAIN:-}" ]; then
   LLVM_BIN=${LLVM_BIN:-$MC6809_TOOLCHAIN/bin}
+  export MC6809_TOOLCHAIN
 fi
 LLVM_BIN=${LLVM_BIN:-$LLVM_REPO/$LLVM_BUILD_SUBDIR/bin}
 USIM=${USIM:-$PARENT/usim}
@@ -136,8 +137,18 @@ file_mtime() {
 # sign of that -- any rebuild after a commit makes one -- so its mtime
 # is recorded on its own (get_llvm_binary_mtime) instead of changing
 # the commit.  run-mc6809-tests records the commit the same way.
+#
+# An installed toolchain has no checkout behind it: there the commit is the
+# one the compiler reports it was built from, and whatever llvm-mc6809
+# checkout happens to sit beside this one has nothing to do with it.
 get_llvm_commit() {
   local sha
+  if [ -n "${MC6809_TOOLCHAIN:-}" ]; then
+    sha=$("$LLVM_BIN/clang" --version 2>/dev/null \
+            | sed -n '1s/.*[^0-9a-f]\([0-9a-f]\{40\}\)).*/\1/p')
+    echo "${sha:-unknown}"
+    return
+  fi
   sha=$(cd "$LLVM_REPO" && git rev-parse HEAD 2>/dev/null || echo unknown)
   local dirty=""
   if (cd "$LLVM_REPO" && ! git diff --quiet HEAD -- 2>/dev/null); then
@@ -515,6 +526,13 @@ _build_wave() {
 }
 
 _refresh_builtins() {
+  # An installed toolchain carries its own builtins, built by the compiler
+  # beside them; there is no build tree to refresh, and one that happens to
+  # be lying about belongs to some other compiler.
+  if [ -n "${MC6809_TOOLCHAIN:-}" ]; then
+    echo "==[ $(ts) builtins: the installed toolchain's own ]==" | tee -a "$LOG"
+    return 0
+  fi
   local llvm_build="$LLVM_REPO/$LLVM_BUILD_SUBDIR"
   local clang="$LLVM_BIN/clang"
   [ -x "$clang" ] || return 0

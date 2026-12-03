@@ -55,7 +55,7 @@ nothing assumes a home-directory path.
 | `USIM09BATCH`       | `$USIM/usim09batch`                             | the simulator binary |
 | `MAME_RUNNER`       | `$PICO/../mame/run-mc6809-mame`                 | MAME llvm6309 wrapper (HD6309 only) |
 | `MC6809_BENCH_DB`   | `~/Documents/mc6809-bench/results.sqlite`       | bench results ledger |
-| `MC6809_TOOLCHAIN`  | unset                                           | an installed bundle to use instead of a build tree (its `bin/` becomes `LLVM_BIN`) |
+| `MC6809_TOOLCHAIN`  | unset                                           | an installed bundle to use instead of a build tree (its `bin/` becomes `LLVM_BIN`); the ledger then records the commit its `clang` reports, and no build tree's builtins are touched |
 | `BENCH_HD6309_BACKEND` | `usim`                                       | `mame` runs the 6309 levels on MAME |
 | `NITROS9_USIM09PT`  | `usim09pt` on the PATH                          | the simulator NitrOS-9 boots on |
 | `NITROS9_RECIPES`   | `~/Documents/NitrOS-9/nitros9/recipes/picothing` | NitrOS-9 build tree: the boot image and firmware are found there |

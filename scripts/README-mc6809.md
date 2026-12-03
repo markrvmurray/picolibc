@@ -122,7 +122,10 @@ run needs no manual step.
 
 One meson builddir per configuration: `builddir-mc6809-<LEVEL>`. Suffixes
 stack: `-fp` (libm + stdio-float), `-lto` and `-hd6309` (6309 ISA), e.g.
-`builddir-mc6809-Os-lto-hd6309-fp`. The 6309 levels run on usim unless
+`builddir-mc6809-Os-lto-hd6309-fp`. `-dp` on an LTO level (`Os-lto-dp`,
+`Os-lto-hd6309-dp`) links with `-mlto-dp=64`, so the compiler puts global
+variables in the direct page; each is its plain LTO level again with that
+one flag, to compare against. The 6309 levels run on usim unless
 `BENCH_HD6309_BACKEND=mame`, and the ledger records them as `-hd6309-usim`
 or `-hd6309-mame` to match.
 

@@ -263,6 +263,12 @@ level_opts() {
     O2-lto) echo "-Doptimization=2 -Db_lto=true" ;;
     O3-lto) echo "-Doptimization=3 -Db_lto=true" ;;
     Os-lto) echo "-Doptimization=s -Db_lto=true" ;;
+    # Os-lto with direct-page allocation: the link is told the program has
+    # bytes of direct page to spare (-mlto-dp), and the compiler moves the
+    # global variables that gain most into them, the C library's included.
+    # Compare with Os-lto, which is the same build without the flag. The flag
+    # itself is added in _setup_wave, for every level named *-dp.
+    Os-lto-dp) level_opts Os-lto ;;
 
     # ---- HD6309 ----
     # Deliberate asymmetry: only the bench-worthy tier is wired up
@@ -275,6 +281,9 @@ level_opts() {
     # only that level's setup.
     Os-hd6309)              echo "-Doptimization=s -Dc_args=-mcpu=hd6309 -Dcpp_args=-mcpu=hd6309 -Dc_link_args=-mcpu=hd6309 -Dcpp_link_args=-mcpu=hd6309" ;;
     Os-lto-hd6309)          echo "-Doptimization=s -Db_lto=true -Dc_args=-mcpu=hd6309 -Dcpp_args=-mcpu=hd6309 -Dc_link_args=-mcpu=hd6309 -Dcpp_link_args=-mcpu=hd6309" ;;
+    # The same with direct-page allocation (see Os-lto-dp). On the 6309 a
+    # 32-bit variable can be taken too.
+    Os-lto-hd6309-dp)       level_opts Os-lto-hd6309 ;;
     O2-hd6309)              echo "-Doptimization=2 -Dc_args=-mcpu=hd6309 -Dcpp_args=-mcpu=hd6309 -Dc_link_args=-mcpu=hd6309 -Dcpp_link_args=-mcpu=hd6309" ;;
     # Debugger-friendly: -Og preserves enough source-level structure
     # for lldb/gdb walks while still doing safe peepholes.  Useful for
@@ -325,7 +334,7 @@ level_opts() {
 level_cross() {
   case "$1" in
     os9-*)                echo "$OS9_CROSS" ;;
-    *-hd6309|*-hd6309-fp) echo "$HD6309_CROSS" ;;
+    *-hd6309|*-hd6309-fp|*-hd6309-dp) echo "$HD6309_CROSS" ;;
     *)                    echo "$CROSS" ;;
   esac
 }
@@ -345,7 +354,7 @@ HD6309_BACKEND="${BENCH_HD6309_BACKEND:-usim}"
 level_record_label() {
   case "$1" in
     os9-*)                echo "$1" ;;
-    *-hd6309|*-hd6309-fp) echo "${1/-hd6309/-hd6309-$HD6309_BACKEND}" ;;
+    *-hd6309|*-hd6309-fp|*-hd6309-dp) echo "${1/-hd6309/-hd6309-$HD6309_BACKEND}" ;;
     *)                    echo "$1" ;;
   esac
 }
@@ -389,6 +398,22 @@ _setup_wave() {
       ;;
   esac
 
+  # A *-dp level links with -mlto-dp. On the 6309 that is a second link
+  # argument beside -mcpu, and two cannot go in one -Dc_link_args (the comma
+  # form arrives as a single argument, see above), so this too is applied
+  # with `meson configure` after the set-up. 64 bytes leaves room in the 223
+  # the page has for the direct-page tests' own variables.
+  local full_link="" full_cpp_link=""
+  case "$label" in
+    *-dp)
+      full_link=$(echo "$opts" | tr ' ' '\n' | grep -E '^-Dc_link_args=' | head -1 | sed 's/^-Dc_link_args=//')
+      full_cpp_link=$(echo "$opts" | tr ' ' '\n' | grep -E '^-Dcpp_link_args=' | head -1 | sed 's/^-Dcpp_link_args=//')
+      full_link="${full_link:+${full_link} }-mlto-dp=${BENCH_LTO_DP:-64}"
+      full_cpp_link="${full_cpp_link:+${full_cpp_link} }-mlto-dp=${BENCH_LTO_DP:-64}"
+      opts=$(echo "$opts" | tr ' ' '\n' | grep -v -E '^-D(c|cpp)_link_args=' | tr '\n' ' ')
+      ;;
+  esac
+
   echo "==[ $(ts) $label setup ]== bd=$bd cross=$cross opts=$opts" >>"$wl"
   # Configure from scratch every time, exactly as a new build directory
   # would be. Reconfiguring keeps every option the directory already
@@ -408,6 +433,10 @@ _setup_wave() {
   if [ -n "${full_c:-}" ]; then
     ( cd "$PICO" && meson configure "$bd" \
         -Dc_args="$full_c" -Dcpp_args="$full_cpp" ) >>"$wl" 2>&1
+  fi
+  if [ -n "$full_link" ]; then
+    ( cd "$PICO" && meson configure "$bd" \
+        -Dc_link_args="$full_link" -Dcpp_link_args="$full_cpp_link" ) >>"$wl" 2>&1
   fi
 }
 
@@ -658,10 +687,10 @@ esac
 
 DEFAULT_LEVELS="\
 O0,O1,O2,O3,Og,Os,Oz,Ofast,\
-O2-lto,O3-lto,Os-lto,\
+O2-lto,O3-lto,Os-lto,Os-lto-dp,\
 O0-fp,O1-fp,O2-fp,O3-fp,Og-fp,Os-fp,Oz-fp,Ofast-fp,\
 Os-lto-fp,\
-O2-hd6309,Og-hd6309,Os-hd6309,Os-lto-hd6309,\
+O2-hd6309,Og-hd6309,Os-hd6309,Os-lto-hd6309,Os-lto-hd6309-dp,\
 O2-hd6309-fp,Og-lto-hd6309-fp,Os-hd6309-fp,Os-lto-hd6309-fp,\
 os9-Os,os9-Os-fp,os9-Os-hd6309"
 # 2026-05-09 expansion: previously 12 levels.  Now 28 levels:
@@ -671,6 +700,9 @@ os9-Os,os9-Os-fp,os9-Os-hd6309"
 #   - FP LTO:              Os-lto-fp                       (1, unchanged)
 #   - HD6309:              O2/Og/Os/Os-lto-hd6309          (4, +3 new — Og is debugger-friendly)
 #   - HD6309 + FP:         O2/Og-lto/Os/Os-lto-hd6309-fp   (4, all new — Og-lto is FP-debugger)
+#
+# 2026-12-03: plus Os-lto-dp and Os-lto-hd6309-dp, the two LTO levels again
+# with direct-page allocation switched on.
 #
 # Many of the FP non-LTO and HD6309-FP levels are expected to BUILDFAIL
 # (Bug #237 surfaces them in the ledger now).  The point of the
@@ -729,7 +761,7 @@ if [ "$HD6309_BACKEND" = "mame" ]; then
   for _lvl in "${LEVEL_LIST[@]}"; do
     case "$_lvl" in
       os9-*) ;;
-      *-hd6309|*-hd6309-fp)
+      *-hd6309|*-hd6309-fp|*-hd6309-dp)
         if [ ! -x "$MAME_RUNNER" ]; then
           echo "bench-parallel: BENCH_HD6309_BACKEND=mame but the MAME runner $MAME_RUNNER is missing or not executable" >&2
           exit 1

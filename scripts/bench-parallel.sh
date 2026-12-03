@@ -126,9 +126,12 @@ CROSS=$PICO/scripts/cross-clang-mc6809-unknown-elf.txt
 HD6309_CROSS=$PICO/scripts/cross-clang-mc6809-unknown-elf-hd6309.txt
 OS9_CROSS=$PICO/scripts/cross-clang-mc6809-unknown-os9.txt
 
-# Cross-platform mtime helper. macOS uses `stat -f %m`, Linux `stat -c %Y`.
+# Cross-platform mtime helper. Linux uses `stat -c %Y`, macOS `stat -f %m`.
+# The GNU form is tried first because BSD stat rejects -c outright, whereas
+# GNU stat takes -f to mean "describe the filesystem", prints that, and only
+# then fails on the format it took for a second file name.
 file_mtime() {
-  stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || echo ""
+  stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo ""
 }
 
 # The commit the binaries were built from.  It is marked "+dirty" only

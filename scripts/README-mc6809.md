@@ -191,6 +191,36 @@ PICOLIBC_BUILDDIR=$PWD/builddir-mc6809-O1 \
   ./scripts/run-mc6809-tests --record --jobs 8 --opt-level O1
 ```
 
+## CI
+
+`.github/workflows/mc6809.yml` runs on every push and pull request to
+`mc6809-port`.  It is the quick check; the full bench above stays the gate
+for a release.
+
+It does not build a compiler.  It downloads the latest llvm-mc6809 release
+bundle, builds `usim09batch` from a pinned usim commit, and runs the bench
+against the bundle with a scratch ledger:
+
+```sh
+MC6809_TOOLCHAIN=/path/to/unpacked/bundle MC6809_BENCH_DB=/tmp/ci.sqlite \
+    ./scripts/bench-parallel.sh --levels O0,Os,Os-lto-fp,Os-hd6309 --fast
+```
+
+The same command runs locally against an unpacked bundle, which is how to
+reproduce a CI failure.  The bench's exit status is the job's.
+
+What it leaves out:
+
+- the long-running tests (`--fast`) and the other 27 levels;
+- the lit gate, which an installed toolchain has no tests for;
+- OS-9.  The OS-9 library needs a runtime with the shared native calls
+  (see [Shared OS-9 calls](#shared-os-9-calls)), and no published bundle
+  has one yet.
+
+A change that needs a compiler newer than the latest release fails here
+until that compiler is released.  The workflow can be run by hand against
+another release tag, and the bench run locally against a build tree.
+
 ## ⚠️ The one mandatory gotcha — refresh after a compiler rebuild
 
 **ninja cannot see that clang changed** (the compiler-binary mtime is

@@ -1,0 +1,174 @@
+# Does a change to this library still build and pass on the MC6809 and the
+# HD6309?  Upstream's workflows cannot say: none of them knows the target,
+# and they are disabled on this fork.  This one is the quick answer for a
+# push or a pull request.
+#
+# It takes a published llvm-mc6809 toolchain (the compiler is not built
+# here: that is two hours, and llvm-mc6809's own CI does it), builds usim,
+# and runs the bench at a few levels chosen to cover what the full bench's
+# thirty-one cover between them: unoptimised and size-optimised code, LTO,
+# floating point, and the HD6309.  The bench's exit status is the verdict.
+#
+# What it does not do:
+#
+#   - the long-running tests (--fast leaves them out), the other levels,
+#     and the ledger that compares one run with the last.  The full bench
+#     stays a local gate; see scripts/README-mc6809.md;
+#   - anything on OS-9.  The OS-9 library needs a runtime with the shared
+#     native calls (NITROS9_OS_CALLS_ABI), and no published toolchain has
+#     one yet.  When a release does, an OS-9 level belongs here, on usim09pt
+#     with a NitrOS-9 image built in the job.
+name: MC6809
+
+on:
+  push:
+    branches: [mc6809-port]
+  pull_request:
+    branches: [mc6809-port]
+  workflow_dispatch:
+    inputs:
+      toolchain-tag:
+        description: llvm-mc6809 release tag to build with (default, the latest release)
+        required: false
+        default: ''
+      levels:
+        description: Bench levels, comma-separated (default, the four below)
+        required: false
+        default: ''
+
+# No paths-ignore, on purpose: this check is meant to be required, and a
+# required check that never starts leaves a documentation-only pull request
+# waiting for ever.
+
+# A second push supersedes the first.
+concurrency:
+  group: mc6809-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: MC6809 build and tests
+    # Not on anybody else's fork of this fork.
+    if: github.repository == 'markrvmurray/picolibc'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      LLVM_MC6809_REPO: markrvmurray/llvm-mc6809
+
+      # Pinned to a commit, never to a branch, and to the same one as
+      # llvm-mc6809's own CI: the simulator a release was checked on.  Move
+      # the two together.
+      USIM_REPO: markrvmurray/usim
+      USIM_SHA: bf2e69d9e99ffb6dccd02854a0abcabc022ba912
+
+      # Plain 6809 with no optimisation and with -Os, LTO with floating
+      # point, and the HD6309.
+      DEFAULT_LEVELS: O0,Os,Os-lto-fp,Os-hd6309
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+              meson ninja-build sqlite3 xz-utils
+          meson --version && ninja --version && sqlite3 --version
+
+      # The toolchain is a release asset of a public repository, so the
+      # job's own token is enough, and it is enough for a pull request from
+      # another fork as well.
+      - name: Fetch the llvm-mc6809 toolchain
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TOOLCHAIN_TAG: ${{ inputs.toolchain-tag }}
+        run: |
+          tag=$TOOLCHAIN_TAG
+          if [ -z "$tag" ]; then
+            tag=$(gh release view -R "$LLVM_MC6809_REPO" --json tagName --jq .tagName)
+          fi
+          echo "llvm-mc6809 release: $tag"
+          mkdir -p "$RUNNER_TEMP/dl" "$RUNNER_TEMP/toolchain"
+          gh release download "$tag" -R "$LLVM_MC6809_REPO" \
+              -p 'mc6809-toolchain-*-linux-x86_64.tar.xz*' -D "$RUNNER_TEMP/dl"
+          (cd "$RUNNER_TEMP/dl" && sha256sum -c ./*.tar.xz.sha256)
+          tar -xf "$RUNNER_TEMP"/dl/*.tar.xz -C "$RUNNER_TEMP/toolchain"
+          toolchain=$(echo "$RUNNER_TEMP"/toolchain/*)
+          [ -x "$toolchain/bin/clang" ] || {
+            echo "error: no bin/clang under $toolchain" >&2; exit 1; }
+          "$toolchain/bin/clang" --version
+          echo "MC6809_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
+
+      - name: Check out usim
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.USIM_REPO }}
+          ref: ${{ env.USIM_SHA }}
+          path: _deps/usim
+
+      - name: Build the simulator
+        run: |
+          # Only the batch simulator: nothing here boots an operating
+          # system.  -Werror is dropped, as in llvm-mc6809's CI: a warning
+          # from a newer g++ than the one this was written against must not
+          # fail the build of a test tool.
+          make -C _deps/usim -j "$(nproc)" usim09batch \
+              CXX='g++ --std=c++20 -Wall -Wextra'
+          echo "USIM=$GITHUB_WORKSPACE/_deps/usim" >> "$GITHUB_ENV"
+          # The bench appends to a ledger; here it is a scratch file, there
+          # to be read by the summary step and uploaded if something fails.
+          echo "MC6809_BENCH_DB=$RUNNER_TEMP/mc6809-bench.sqlite" >> "$GITHUB_ENV"
+
+      - name: Bench
+        env:
+          LEVELS: ${{ inputs.levels }}
+        run: |
+          # Two levels build at a time, each with ninja's own parallelism;
+          # the tests of every level then share one pool.
+          ./scripts/bench-parallel.sh \
+              --levels "${LEVELS:-$DEFAULT_LEVELS}" --fast \
+              --build-jobs 2 --test-jobs "$(nproc)"
+
+      - name: Summary
+        if: always()
+        run: |
+          [ -f "$MC6809_BENCH_DB" ] || { echo "The bench recorded nothing." >> "$GITHUB_STEP_SUMMARY"; exit 0; }
+          {
+            echo "### MC6809 bench"
+            echo
+            "$MC6809_TOOLCHAIN/bin/clang" --version | head -1
+            echo
+            echo "| level | status | tests |"
+            echo "|---|---|---|"
+            sqlite3 -separator ' | ' "$MC6809_BENCH_DB" \
+              "SELECT '| ' || r.opt_level, res.status, COUNT(*) || ' |'
+                 FROM results res JOIN runs r USING(run_id)
+                GROUP BY r.run_id, res.status
+                ORDER BY r.run_id, res.status;"
+            echo
+            echo "#### Not passing"
+            echo
+            echo '```'
+            sqlite3 -separator '  ' "$MC6809_BENCH_DB" \
+              "SELECT r.opt_level, res.status, res.test_name
+                 FROM results res JOIN runs r USING(run_id)
+                WHERE res.status IN ('FAIL','TIMEOUT','ERROR','UNEXPECTEDPASS')
+                ORDER BY r.run_id, res.test_name;"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the logs when it fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mc6809-bench-logs
+          path: |
+            /tmp/bench-parallel*.log
+            /tmp/picolibc-failures.log
+            /tmp/picolibc-results.txt
+            ${{ env.MC6809_BENCH_DB }}
+          if-no-files-found: ignore

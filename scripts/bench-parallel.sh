@@ -209,6 +209,13 @@ COMMON=(
   -Dmalloc-clear-allocated=false
   -Dtests=true
   -Dtests-enable-stack-protector=false
+  # One library per level, the one the level's own flags select.  picolibc
+  # otherwise asks the compiler which multilibs it has and builds every one,
+  # tests included.  A compiler from a build tree has none, so this changes
+  # nothing there; an installed toolchain has four, and a level would build
+  # the 6309 variants beside the 6809 ones and run them on the wrong
+  # processor.
+  -Dmultilib=false
   # The MC6809 cross files set this, but only a fresh build directory reads
   # options from a cross file; this keeps the bench's existing ones in step.
   -Dfast-strcmp=false

@@ -52,7 +52,6 @@ tests = [
   'test-hosted-exit-fail',
   'test-ilp32',
   'test-libgen-basename',
-  'test-math-generic',
   'test-raise',
   'test-regex',
   'test-riscv-jvt',
@@ -91,6 +90,12 @@ if stdio_float
     'test-time',
     'test-time2',
   ]
+endif
+
+# test-math-generic calls the classification functions behind <math.h>'s
+# generic macros, which live in libm: an integer-only build has none.
+if get_option('want-libm')
+  tests += ['test-math-generic']
 endif
 
 tests_should_fail = [
@@ -419,6 +424,9 @@ foreach params : targets
            env: test_env)
     endif
 
+    # In C++ <math.h>'s classification macros are functions, and they call
+    # into libm: an integer-only build cannot link these.
+    if get_option('want-libm')
     t1 = 'test-math-cplusplus'
     t1_src = t1 + '.cpp'
     test(t1 + target,
@@ -431,6 +439,7 @@ foreach params : targets
          depends: bios_bin,
          suite: 'test',
          env: test_env)
+    endif
 
     t1 = 'test-cdefs-cxx03'
     t1_src = t1 + '.cpp'
@@ -452,6 +461,10 @@ foreach params : targets
                              'test-cplusplus-math-gnu++98': 'gnu++98',
                              'test-cplusplus-math-strict-c++98': 'c++98',
                              'test-cplusplus-math-strict-c++20': 'c++20'}
+      # As above: these link against libm's classification functions.
+      if not get_option('want-libm')
+        continue
+      endif
       _math_args = _cpp_args
       if _math_std != ''
         if not cpp.has_argument('-std=' + _math_std)

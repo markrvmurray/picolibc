@@ -102,7 +102,7 @@ int feupdateenv(const fenv_t *);
  * never need to call this — the FP libcall entry-points are initialised
  * at .data load time to the embedded Float09 ROM image.  OS-9 crt0
  * calls F$Link("Float09") and passes the dynamic load address here. */
-void __mc6839_set_rom_base(void *base);
+void __mc6839_set_rom_base(void *__base);
 
 _END_STD_C
 

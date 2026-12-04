@@ -6,6 +6,8 @@
  * Each sub-test prints a single OK/FAIL line.  main() returns non-zero
  * if any sub-test fails.
  */
+/* fesetexcept is C23's, and a GNU extension before that. */
+#define _GNU_SOURCE
 #include <fenv.h>
 #include <math.h>
 #include <stdio.h>

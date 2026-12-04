@@ -10,6 +10,8 @@
  *
  * Returns non-zero if any sub-test fails.
  */
+/* sigjmp_buf and siglongjmp are POSIX's, not ISO C's. */
+#define _POSIX_C_SOURCE 200809L
 #include <limits.h>
 #include <setjmp.h>
 #include <signal.h>

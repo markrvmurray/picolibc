@@ -40,17 +40,17 @@
 #define __HAVE_HW_FLOAT 1
 #endif
 
-#if __riscv_flen >= 64 || defined(__riscv_zdinx)
+#if (defined(__riscv_flen) && __riscv_flen >= 64) || defined(__riscv_zdinx)
 #define __HAVE_HW_DOUBLE 1
 #endif
 
-#if __riscv_flen >= 128
+#if defined(__riscv_flen) && __riscv_flen >= 128
 #define __HAVE_HW_LONG_DOUBLE 1
 #endif
 
 #if defined(__riscv_flen) || defined(__riscv_zfinx)
 
-#if (__riscv_flen >= 64) || defined(__riscv_zdinx)
+#if (defined(__riscv_flen) && __riscv_flen >= 64) || defined(__riscv_zdinx)
 #define __RISCV_HARD_FLOAT 64
 #else
 #define __RISCV_HARD_FLOAT 32
@@ -155,11 +155,13 @@ __finite(double x)
     return (fclass & (FCLASS_INF | FCLASS_NAN)) == 0;
 }
 
+#if __MISC_VISIBLE
 __declare_extern_inline(int)
 finite(double x)
 {
     return __finite(x);
 }
+#endif
 
 __declare_extern_inline(int)
 __isinfd(double x)
@@ -262,11 +264,13 @@ __finitef(float x)
     return (fclass & (FCLASS_INF | FCLASS_NAN)) == 0;
 }
 
+#if __MISC_VISIBLE
 __declare_extern_inline(int)
 finitef(float x)
 {
     return __finitef(x);
 }
+#endif
 
 __declare_extern_inline(int)
 __isinff(float x)

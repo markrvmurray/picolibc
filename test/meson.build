@@ -37,11 +37,13 @@ tests = [
   'test-argv',
   'test-assert',
   'test-atomic',
+  'test-c17-names',
   'test-environ',
   'test-except',
   'test-getdate',
   'test-getopt',
   'test-hello',
+  'test-header-param-names',
   'test-hosted-exit',
   'test-llong',
   'test-lseek64-linux',
@@ -49,17 +51,30 @@ tests = [
   'test-ssize-max',
   'test-hosted-exit-fail',
   'test-ilp32',
+  'test-libgen-basename',
+  'test-math-generic',
   'test-raise',
   'test-regex',
   'test-riscv-jvt',
   'test-scmpu',
   'test-setjmp',
+  'test-setjmp-iso',
+  'test-siglongjmp',
+  'test-ssp-pedantic',
+  'test-strict-posix',
+  'test-strict-xsi',
   'test-thread-safety',
   'test-timegm',
   'test-tls',
+  'test-types-size_t',
+  'test-types-wint_t',
   'test-uchar',
+  'test-visibility-iso',
+  'test-visibility-posix',
+  'test-visibility-xsi',
   'test-wcsftime',
   'test-wctomb',
+  'test-wint_t',
 ]
 
 # Bug #339: test-strftime/test-time/test-time2 pull in the
@@ -123,6 +138,14 @@ test_extra_src = {
   'test-ilp32': ['test-ilp32-sub.c']
 }
 
+# Strict C99 with -pedantic-errors. -Wno-keyword-macro is for clang
+# and the '#define unsigned signed' in <sys/_types.h>
+
+test_pedantic_c_args = cc.get_supported_arguments([
+  '-std=c99',
+  '-pedantic-errors',
+  '-Wno-keyword-macro'])
+
 test_extra_c_args = {
   # argv[0] on OS-9 is the module's name, which the toolchain gives no dash.
   'test-argv': [get_option('os-os9') ? '-DEXPECT_PROG="testargv"' : '-DEXPECT_PROG="test-argv"'],
@@ -130,6 +153,10 @@ test_extra_c_args = {
   'test-thread-safety': test_thread_safety_cflags,
   'test-ubsan': test_ubsan_cflags,
   'test-ubsan-no-flash': test_ubsan_cflags,
+  'test-math-generic': test_pedantic_c_args,
+  'test-ssp-pedantic': test_pedantic_c_args,
+  # A <stddef.h> that ignores __need_wint_t
+  'test-wint_t': ['-I' + meson.current_source_dir() / 'stddef-wrapper'],
 }
 
 if oslib_test_variant == 'linux'
@@ -173,14 +200,24 @@ if cc.has_argument('-std=c23') and cc.has_function_attribute('deprecated')
 endif
 
 test_skip_native = [
+  'test-libgen-basename',
+  'test-math-generic',
+  'test-ssp-pedantic',
   'test-stack-smash',
+  'test-strict-posix',
+  'test-strict-xsi',
   'test-thread-safety',
   'test-tls',
   'test-ubsan',
+  'test-c17-names',
+  'test-header-param-names',
+  'test-types-size_t',
+  'test-types-wint_t',
 ]
 
 test_skip_lockvalid = [
   'test-hello',
+  'test-math-generic',
   'test-thread-safety',
   ]
 
@@ -382,6 +419,19 @@ foreach params : targets
            env: test_env)
     endif
 
+    t1 = 'test-math-cplusplus'
+    t1_src = t1 + '.cpp'
+    test(t1 + target,
+         executable(t1 + target, t1_src,
+                    cpp_args: _cpp_args,
+                    link_args: _cpp_args + _link_args,
+                    objects: _objs,
+                    link_depends: _link_depends,
+                    include_directories: inc),
+         depends: bios_bin,
+         suite: 'test',
+         env: test_env)
+
     t1 = 'test-cdefs-cxx03'
     t1_src = t1 + '.cpp'
     _cxx03_args = _cpp_args + ['-std=c++03']
@@ -395,6 +445,32 @@ foreach params : targets
          depends: bios_bin,
          suite: 'test',
          env: test_env)
+
+    # The C++ math names in the default and C++98 modes, and left to the
+    # application in strict C++98 and C++20 (which turns on C23 in C)
+    foreach t1, _math_std : {'test-cplusplus-math': '',
+                             'test-cplusplus-math-gnu++98': 'gnu++98',
+                             'test-cplusplus-math-strict-c++98': 'c++98',
+                             'test-cplusplus-math-strict-c++20': 'c++20'}
+      _math_args = _cpp_args
+      if _math_std != ''
+        if not cpp.has_argument('-std=' + _math_std)
+          continue
+        endif
+        _math_args += ['-std=' + _math_std]
+      endif
+      _math_src = t1.contains('strict') ? 'test-cplusplus-math-strict.cpp' : 'test-cplusplus-math.cpp'
+      test(t1 + target,
+           executable(t1 + target, _math_src,
+                      cpp_args: _math_args,
+                      link_args: _math_args + _link_args,
+                      objects: _objs,
+                      link_depends: _link_depends,
+                      include_directories: inc),
+           depends: bios_bin,
+           suite: 'test',
+           env: test_env)
+    endforeach
   endif
 
   foreach t1 : tests

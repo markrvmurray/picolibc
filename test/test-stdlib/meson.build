@@ -34,19 +34,31 @@
 #
 
 tests = [
+  'test-a64l',
   'test-atexit',
   'test-bsearch',
+  'test-c-locale-bytes',
   'test-call-once',
   'test-double-free',
+  'test-getsubopt',
   'test-malloc',
   'test-malloc-stress',
   'test-many-malloc',
+  'test-mb-internal-state',
+  'test-mbsrtowcs-null-ps',
+  'test-mbstowcs-null',
   'test-memalignment',
   'test-on_exit',
+  'test-optind',
   'test-quick-exit',
   'test-qsort-r',
   'test-qsort-r-posix',
+  'test-rand-sequence',
+  'test-realloc-zero',
+  'test-setenv',
   'test-stdckdint',
+  'test-uchar-null',
+  'test-wcrtomb-invalid',
   ]
 
 # Bug #340: test-efcvt exercises ecvt/fcvt (double->string); ecvt_r/fcvt_r
@@ -81,7 +93,14 @@ if enable_native_tests and oslib_test_variant == ''
   }
 endif
 
-test_extra_c_args = {}
+# clang assumes the allocation functions never set errno, and reuses the
+# value stored before the call
+test_extra_c_args = {'test-realloc-zero': ['-fno-builtin']}
+
+# Reading getopt's diagnostics back needs dup2 and files
+if has_os_posix
+  test_extra_c_args += {'test-optind': ['-DTEST_OPTIND_DIAGNOSTICS']}
+endif
 
 test_args = {}
 

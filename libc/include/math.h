@@ -194,21 +194,95 @@ int __issignalingl(long double __x) __picolibc_export;
 #endif
 
 /*
- * Pick the float, double or long double version of a function by the
- * size of the argument.
+ * Pick the float, double or long double version of a function.
+ *
+ * C: use _Generic with non-float types using the double function.
+ *
+ * C++: use the size of the parameter as it doesn't have _Generic.
  */
-#ifdef __HAVE_LONG_DOUBLE
+#if defined(_DOUBLE_IS_32BITS) && (!defined(__HAVE_LONG_DOUBLE) || defined(_LDBL_EQ_DBL))
+
+/* Only 32-bit types */
+
+#define __float_generic3(__f, __d, __l, __x)       __f((float)(__x))
+
+#define __float2_generic3(__f, __d, __l, __x, __y) __f((float)(__x), (float)(__y))
+
+#define __floatld_generic(__l, __def, __x)         ((void)(__x), (__def))
+
+#elif defined(__HAVE_LONG_DOUBLE) && !defined(_LDBL_EQ_DBL)
+
+/* Three distinct types */
+
+#ifdef __cplusplus
+
 #define __float_generic3(__f, __d, __l, __x)                          \
-    ((sizeof(__x) == sizeof(float))        ? __f(__x)                 \
+    ((sizeof(__x) == sizeof(float))        ? __f((float)(__x))        \
          : (sizeof(__x) == sizeof(double)) ? __d((double)(__x))       \
                                            : __l((long double)(__x)))
-#elif defined(_DOUBLE_IS_32BITS)
-#define __float_generic3(__f, __d, __l, __x) __f((float)(__x))
-#else
-#define __float_generic3(__f, __d, __l, __x)                         \
-    ((sizeof(__x) == sizeof(float)) ? __f(__x) : __d((double)(__x)))
-#endif
-#define __float_generic(__p, __x) __float_generic3(__p##f, __p##d, __p##l, __x)
+
+#define __float2_generic3(__f, __d, __l, __x, __y)                              \
+    ((sizeof((__x) + (__y)) == sizeof(float)) ? __f((float)(__x), (float)(__y)) \
+         : (sizeof((__x) + (__y)) == sizeof(double))                            \
+         ? __d((double)(__x), (double)(__y))                                    \
+         : __l((long double)(__x), (long double)(__y)))
+
+#define __floatld_generic(__l, __def, __x)                                                    \
+    ((sizeof(__x) == sizeof(long double)) ? __l((long double)(__x)) : ((void)(__x), (__def)))
+
+#else /* __cplusplus */
+
+#define __float_generic3(__f, __d, __l, __x)   \
+    (__extension__ _Generic((__x),             \
+         float: __f((float)(__x)),             \
+         long double: __l((long double)(__x)), \
+         default: __d((double)(__x))))
+
+#define __float2_generic3(__f, __d, __l, __x, __y)                 \
+    (__extension__ _Generic((__x) + (__y),                         \
+         float: __f((float)(__x), (float)(__y)),                   \
+         long double: __l((long double)(__x), (long double)(__y)), \
+         default: __d((double)(__x), (double)(__y))))
+
+#define __floatld_generic(__l, __def, __x)     \
+    (__extension__ _Generic((__x),             \
+         long double: __l((long double)(__x)), \
+         default: ((void)(__x), (__def))))
+
+#endif /* else __cplusplus */
+
+#else /* Three distinct types */
+
+#ifdef __cplusplus
+
+#define __float_generic3(__f, __d, __l, __x)                                  \
+    ((sizeof(__x) == sizeof(float)) ? __f((float)(__x)) : __d((double)(__x)))
+
+#define __float2_generic3(__f, __d, __l, __x, __y)                                 \
+    ((sizeof((__x) + (__y)) == sizeof(float)) ? __f((float)(__x), (float)(__y))    \
+                                              : __d((double)(__x), (double)(__y)))
+
+#define __floatld_generic(__l, __def, __x) ((void)(__x), (__def))
+
+#else /* __cplusplus */
+
+/* C with float and double */
+#define __float_generic3(__f, __d, __l, __x)                                               \
+    (__extension__ _Generic((__x), float: __f((float)(__x)), default: __d((double)(__x))))
+
+#define __float2_generic3(__f, __d, __l, __x, __y)    \
+    (__extension__ _Generic((__x) + (__y),            \
+         float: __f((float)(__x), (float)(__y)),      \
+         default: __d((double)(__x), (double)(__y))))
+
+#define __floatld_generic(__l, __def, __x) ((void)(__x), (__def))
+
+#endif /* else __cplusplus */
+
+#endif /* else Three distinct types */
+
+#define __float_generic(__p, __x)       __float_generic3(__p##f, __p##d, __p##l, __x)
+#define __float2_generic(__p, __x, __y) __float2_generic3(__p##f, __p##d, __p##l, __x, __y)
 
 /*
  * GCC bug 66462 raises INVALID exception when __builtin_fpclassify is
@@ -217,32 +291,27 @@ int __issignalingl(long double __x) __picolibc_export;
  * its builtin fpclassify also raises INVALID for snan, so always use
  * our version for that.
  */
-#if __GNUC_PREREQ(4, 4) && (FE_INVALID != 0) && !defined(__SUPPORT_SNAN__) && !defined(__clang__)
+#if __GNUC_PREREQ(4, 4) && (defined(FE_INVALID) && FE_INVALID != 0) && !defined(__SUPPORT_SNAN__) \
+    && !defined(__clang__)
 #define fpclassify(__x)                                                                \
     (__builtin_fpclassify(FP_NAN, FP_INFINITE, FP_NORMAL, FP_SUBNORMAL, FP_ZERO, __x))
-#define isfinite(__x)      (__builtin_isfinite(__x))
-#define isinf(__x)         (__builtin_isinf_sign(__x))
-#define isnan(__x)         (__builtin_isnan(__x))
-#define isnormal(__x)      (__builtin_isnormal(__x))
-#define __issubnormal(__x) (__builtin_issubnormal(__x))
-#define __iszero(__x)      (__builtin_iszero(__x))
+#define isfinite(__x)         (__builtin_isfinite(__x))
+#define isinf(__x)            (__builtin_isinf_sign(__x))
+#define isnan(__x)            (__builtin_isnan(__x))
+#define isnormal(__x)         (__builtin_isnormal(__x))
+#define __fp_issubnormal(__x) (__builtin_issubnormal(__x))
+#define __fp_iszero(__x)      (__builtin_iszero(__x))
 #else
-#define fpclassify(__x)    __float_generic(__fpclassify, __x)
-#define isfinite(__x)      __float_generic3(__finitef, __finite, __finitel, __x)
-#define isinf(__x)         __float_generic(__isinf, __x)
-#define isnan(__x)         __float_generic(__isnan, __x)
-#define isnormal(__x)      (fpclassify(__x) == FP_NORMAL)
-#define __issubnormal(__x) (fpclassify(__x) == FP_SUBNORMAL)
-#define __iszero(__x)      (fpclassify(__x) == FP_ZERO)
+#define fpclassify(__x)       __float_generic(__fpclassify, __x)
+#define isfinite(__x)         __float_generic3(__finitef, __finite, __finitel, __x)
+#define isinf(__x)            __float_generic(__isinf, __x)
+#define isnan(__x)            __float_generic(__isnan, __x)
+#define isnormal(__x)         (fpclassify(__x) == FP_NORMAL)
+#define __fp_issubnormal(__x) (fpclassify(__x) == FP_SUBNORMAL)
+#define __fp_iszero(__x)      (fpclassify(__x) == FP_ZERO)
 #endif
 
-#if __MISC_VISIBLE || __ISO_C_VISIBLE >= 2023
-#define issubnormal(__x) __issubnormal(__x)
-#define iszero(__x)      __iszero(__x)
-#ifndef issignaling
-#define issignaling(__x) __float_generic3(__issignalingf, __issignaling, __issignalingl, __x)
-#endif
-#endif
+#define __fp_issignaling(__x) __float_generic3(__issignalingf, __issignaling, __issignalingl, __x)
 
 #if __GNUC_PREREQ(4, 0)
 #define signbit(__x)                                                                 \
@@ -251,31 +320,13 @@ int __issignalingl(long double __x) __picolibc_export;
 #define signbit(__x) __float_generic(__signbit, __x)
 #endif
 
-#if __GNU_VISIBLE || __ISO_C_VISIBLE >= 2023
+/* Only 80-bit and double-double long doubles have non-canonical values */
 #ifdef __LONG_DOUBLE_NON_CANONICAL
 int __iscanonicall(long double __x) __picolibc_export;
-#define iscanonical(__x)                                                                        \
-    _Generic((__x), long double: __iscanonicall(__x), default: ((void)(__typeof(__x))(__x), 1))
+#define __fp_iscanonical(__x) __floatld_generic(__iscanonicall, 1, __x)
 #else
-#define iscanonical(x) ((void)(__typeof(x))(x), 1)
+#define __fp_iscanonical(__x) ((void)(__x), 1)
 #endif
-#endif
-
-/* picolibc extensions */
-#if __MISC_VISIBLE
-#define isfinitef(x) isfinite((float)(x))
-#define isinff(x)    isinf((float)(x))
-#define isnanf(x)    isnan((float)(x))
-#define isnormalf(x) isnormal((float)(x))
-#define iszerof(x)   iszero((float)(x))
-#ifdef __HAVE_LONG_DOUBLE
-#define isfinitel(x) isfinite((long double)(x))
-#define isinfl(x)    isinf((long double)(x))
-#define isnanl(x)    isnan((long double)(x))
-#define isnormall(x) isnormal((long double)(x))
-#define iszerol(x)   iszero((long double)(x))
-#endif
-#endif /* __MISC_VISIBLE */
 
 /* 7.12.15 Comparison macros */
 
@@ -331,19 +382,172 @@ int __iseqsigf(float __x, float __y) __picolibc_export;
 int __iseqsigl(long double __x, long double __y) __picolibc_export;
 #endif
 
+/* Compare in the type of x + y, as <tgmath.h> would; integers use double */
+#define __fp_iseqsig(__x, __y) __float2_generic3(__iseqsigf, __iseqsig, __iseqsigl, (__x), (__y))
+
+/*
+ * The C23 classification macros, the GNU issignaling, iscanonical and
+ * iseqsig, and the BSD and picolibc type-suffixed forms. The __fp_
+ * macros above implement them for both languages. C gets function-like
+ * macros. C++ reserves none of these names, so it gets functions
+ * instead, in the style of <cmath>: templates for each floating and
+ * integer type, integers being classified as double, and plain
+ * functions for the suffixed forms (isinff, isnanf, isinfl and isnanl
+ * are library functions, declared below). No C++ standard has the C23
+ * names, so C++ sees them only as extensions.
+ */
+#ifndef __cplusplus
+
 #if __MISC_VISIBLE || __ISO_C_VISIBLE >= 2023
+#define issubnormal(__x) __fp_issubnormal(__x)
+#define iszero(__x)      __fp_iszero(__x)
+#ifndef issignaling
+#define issignaling(__x) __fp_issignaling(__x)
+#endif
+#define iseqsig(__x, __y) __fp_iseqsig(__x, __y)
+#endif
+
+#if __GNU_VISIBLE || __ISO_C_VISIBLE >= 2023
+#define iscanonical(__x) __fp_iscanonical(__x)
+#endif
+
+#if __MISC_VISIBLE
+#define isfinitef(x) isfinite((float)(x))
+#define isinff(x)    isinf((float)(x))
+#define isnanf(x)    isnan((float)(x))
+#define isnormalf(x) isnormal((float)(x))
+#define iszerof(x)   iszero((float)(x))
 #ifdef __HAVE_LONG_DOUBLE
-#define iseqsig(__x, __y)                                                \
-    ((sizeof((__x) + (__y)) == sizeof(float)) ? __iseqsigf((__x), (__y)) \
-         : (sizeof((__x) + (__y)) == sizeof(double))                     \
-         ? __iseqsig((double)(__x), (double)(__y))                       \
-         : __iseqsigl((long double)(__x), (long double)(__y)))
-#else
-#define iseqsig(__x, __y)                                                                \
-    ((sizeof((__x) + (__y)) == sizeof(float)) ? __iseqsigf((__x), (__y))                 \
-                                              : __iseqsig((double)(__x), (double)(__y)))
+#define isfinitel(x) isfinite((long double)(x))
+#define isinfl(x)    isinf((long double)(x))
+#define isnanl(x)    isnan((long double)(x))
+#define isnormall(x) isnormal((long double)(x))
+#define iszerol(x)   iszero((long double)(x))
 #endif
+#endif /* __MISC_VISIBLE */
+
+#else /* ifndef __cplusplus */
+
+#if __MISC_VISIBLE
+
+extern "C++" {
+
+/* The type an argument is classified in, defined only for arithmetic types */
+template <class __T> struct __fp_arg { };
+#define __fp_arg_type(__t, __as)       \
+    template <> struct __fp_arg<__t> { \
+        typedef __as __type;           \
+    }
+__fp_arg_type(float, float);
+__fp_arg_type(double, double);
+__fp_arg_type(long double, long double);
+__fp_arg_type(bool, double);
+__fp_arg_type(char, double);
+__fp_arg_type(signed char, double);
+__fp_arg_type(unsigned char, double);
+__fp_arg_type(wchar_t, double);
+__fp_arg_type(short, double);
+__fp_arg_type(unsigned short, double);
+__fp_arg_type(int, double);
+__fp_arg_type(unsigned int, double);
+__fp_arg_type(long, double);
+__fp_arg_type(unsigned long, double);
+#if __cplusplus >= 201103L
+__fp_arg_type(long long, double);
+__fp_arg_type(unsigned long long, double);
+__fp_arg_type(char16_t, double);
+__fp_arg_type(char32_t, double);
 #endif
+#ifdef __cpp_char8_t
+__fp_arg_type(char8_t, double);
+#endif
+#undef __fp_arg_type
+
+/* int, for argument types that __fp_arg accepts */
+template <class __A, class __B = __A> struct __fp_int {
+    typedef int __type;
+};
+
+template <class __T>
+inline typename __fp_int<typename __fp_arg<__T>::__type>::__type
+issubnormal(__T __x)
+{
+    return __fp_issubnormal((typename __fp_arg<__T>::__type)__x);
+}
+
+template <class __T>
+inline typename __fp_int<typename __fp_arg<__T>::__type>::__type
+iszero(__T __x)
+{
+    return __fp_iszero((typename __fp_arg<__T>::__type)__x);
+}
+
+template <class __T>
+inline typename __fp_int<typename __fp_arg<__T>::__type>::__type
+issignaling(__T __x)
+{
+    return __fp_issignaling((typename __fp_arg<__T>::__type)__x);
+}
+
+#if __GNU_VISIBLE
+template <class __T>
+inline typename __fp_int<typename __fp_arg<__T>::__type>::__type
+iscanonical(__T __x)
+{
+    return __fp_iscanonical((typename __fp_arg<__T>::__type)__x);
+}
+#endif
+
+template <class __A, class __B>
+inline typename __fp_int<typename __fp_arg<__A>::__type, typename __fp_arg<__B>::__type>::__type
+iseqsig(__A __x, __B __y)
+{
+    return __fp_iseqsig((typename __fp_arg<__A>::__type)__x, (typename __fp_arg<__B>::__type)__y);
+}
+
+inline int
+isfinitef(float __x)
+{
+    return isfinite(__x);
+}
+
+inline int
+isnormalf(float __x)
+{
+    return isnormal(__x);
+}
+
+inline int
+iszerof(float __x)
+{
+    return __fp_iszero(__x);
+}
+
+#ifdef __HAVE_LONG_DOUBLE
+inline int
+isfinitel(long double __x)
+{
+    return isfinite(__x);
+}
+
+inline int
+isnormall(long double __x)
+{
+    return isnormal(__x);
+}
+
+inline int
+iszerol(long double __x)
+{
+    return __fp_iszero(__x);
+}
+#endif
+
+} /* extern "C++" */
+
+#endif /* __MISC_VISIBLE */
+
+#endif /* else ifndef __cplusplus */
 
 #endif /* __ISO_C_VISIBLE >= 1999 */
 
@@ -790,7 +994,6 @@ int         setpayloadsigl(long double *__res, long double __pl) __picolibc_expo
  * Extensions
  */
 
-/* GNU */
 #if __GNU_VISIBLE
 void   sincos(double __x, double *__sinx, double *__cosx) __picolibc_export;
 double pow10(double __x) __picolibc_export;
@@ -815,7 +1018,7 @@ double y0(double __x) __picolibc_export;
 double y1(double __x) __picolibc_export;
 double yn(int __n, double __x) __picolibc_export;
 #endif
-#if __MISC_VISIBLE || __XSI_VISIBLE >= 600
+#if __MISC_VISIBLE
 float j0f(float __x) __picolibc_export;
 float j1f(float __x) __picolibc_export;
 float jnf(int __n, float __x) __picolibc_export;
@@ -883,35 +1086,55 @@ int(isnan)(double __x) __picolibc_export;
 
 /* Useful constants.  */
 
+/* MAXFLOAT is obsolescent in Issue 7 and removed in Issue 8 */
+#if __BSD_VISIBLE || (__XSI_VISIBLE && __XSI_VISIBLE < 800)
+#define MAXFLOAT 3.40282347e+38F
+#endif
+
 #if __BSD_VISIBLE || __XSI_VISIBLE
 
-#define MAXFLOAT   3.40282347e+38F
+#define M_E         2.7182818284590452354
+#define _M_E_L      2.718281828459045235360287471352662498L
+#define M_EGAMMA    0.57721566490153286061
+#define M_LOG2E     1.4426950408889634074
+#define M_LOG10E    0.43429448190325182765
+#define M_LN2       _M_LN2
+#define M_LN10      2.30258509299404568402
+#define M_PHI       1.61803398874989484820
+#define M_PI        3.14159265358979323846
+#define _M_PI_L     3.141592653589793238462643383279502884L
+#define M_PI_2      1.57079632679489661923
+#define _M_PI_2     1.57079632679489661923
+#define _M_PI_2L    1.570796326794896619231321691639751442L
+#define M_PI_4      0.78539816339744830962
+#define _M_PI_4L    0.785398163397448309615660845819875721L
+#define M_1_PI      0.31830988618379067154
+#define M_1_SQRTPI  0.56418958354775628695
+#define M_2_PI      0.63661977236758134308
+#define M_2_SQRTPI  1.12837916709551257390
+#define M_SQRT2     1.41421356237309504880
+#define M_SQRT3     1.73205080756887729353
+#define M_SQRT1_2   0.70710678118654752440
+#define M_SQRT1_3   0.57735026918962576451
 
-#define M_E        2.7182818284590452354
-#define _M_E_L     2.718281828459045235360287471352662498L
-#define M_LOG2E    1.4426950408889634074
-#define M_LOG10E   0.43429448190325182765
-#define M_LN2      _M_LN2
-#define M_LN10     2.30258509299404568402
-#define M_PI       3.14159265358979323846
-#define _M_PI_L    3.141592653589793238462643383279502884L
-#define M_PI_2     1.57079632679489661923
-#define _M_PI_2    1.57079632679489661923
-#define _M_PI_2L   1.570796326794896619231321691639751442L
-#define M_PI_4     0.78539816339744830962
-#define _M_PI_4L   0.785398163397448309615660845819875721L
-#define M_1_PI     0.31830988618379067154
-#define M_2_PI     0.63661977236758134308
-#define M_2_SQRTPI 1.12837916709551257390
-#define M_SQRT2    1.41421356237309504880
-#define M_SQRT1_2  0.70710678118654752440
-
-#if __GNU_VISIBLE
-#define M_PIl   _M_PI_L
-#define M_PI_2l _M_PI_2L
-#define M_PI_4l _M_PI_4L
-#define M_El    _M_E_L
-#endif
+#define M_El        _M_E_L
+#define M_EGAMMAl   0.577215664901532860606512090082402431L
+#define M_LOG2El    1.442695040888963407359924681001892137L
+#define M_LOG10El   0.434294481903251827651128918916605082L
+#define M_LN2l      _M_LN2_LD
+#define M_LN10l     2.302585092994045684017991454684364208L
+#define M_PHIl      1.618033988749894848204586834365638118L
+#define M_PIl       _M_PI_L
+#define M_PI_2l     _M_PI_2L
+#define M_PI_4l     _M_PI_4L
+#define M_1_PIl     0.318309886183790671537767526745028724L
+#define M_1_SQRTPIl 0.564189583547756286948079451560772586L
+#define M_2_PIl     0.636619772367581343075535053490057448L
+#define M_2_SQRTPIl 1.128379167095512573896158903121545172L
+#define M_SQRT2l    1.414213562373095048801688724209698079L
+#define M_SQRT3l    1.732050807568877293527446341505872367L
+#define M_SQRT1_2l  0.707106781186547524400844362104849039L
+#define M_SQRT1_3l  0.577350269189625764509148780501957456L
 
 #endif
 
@@ -922,7 +1145,6 @@ int(isnan)(double __x) __picolibc_export;
 #define M_SQRTPI   1.77245385090551602792981
 #define M_LN2LO    1.9082149292705877000E-10
 #define M_LN2HI    6.9314718036912381649E-1
-#define M_SQRT3    1.73205080756887719000
 #define M_IVLN10   0.43429448190325182765 /* 1 / log(10) */
 #define _M_IVLN10L 0.43429448190325182765112891891660508229439700580366656611445378316586464920887L
 #define M_LOG2_E   _M_LN2
@@ -933,14 +1155,14 @@ int(isnan)(double __x) __picolibc_export;
 #include <machine/math.h>
 
 /* machine/math.h sets __HAVE_FAST_FMA* for targets with fast fma */
-#if !defined(FP_FAST_FMA) && (__HAVE_FAST_FMA || defined(__FP_FAST_FMA))
-#define FP_FAST_FMA
+#if !defined(FP_FAST_FMA) && (defined(__HAVE_FAST_FMA) || defined(__FP_FAST_FMA))
+#define FP_FAST_FMA 1
 #endif
-#if !defined(FP_FAST_FMAF) && (__HAVE_FAST_FMAF || defined(__FP_FAST_FMAF))
-#define FP_FAST_FMAF
+#if !defined(FP_FAST_FMAF) && (defined(__HAVE_FAST_FMAF) || defined(__FP_FAST_FMAF))
+#define FP_FAST_FMAF 1
 #endif
-#if !defined(FP_FAST_FMAL) && (__HAVE_FAST_FMAL || defined(__FP_FAST_FMAL))
-#define FP_FAST_FMAL
+#if !defined(FP_FAST_FMAL) && (defined(__HAVE_FAST_FMAL) || defined(__FP_FAST_FMAL))
+#define FP_FAST_FMAL 1
 #endif
 
 /*

@@ -92,7 +92,8 @@ FLOAT_T makemathname(scalb)(FLOAT_T, FLOAT_T);
 #define FLAG_ZEROSIGN      1
 #define FLAG_CHECK_INEXACT 2
 #define FLAG_ANY_VALUE     4
-#define FLAG_UFLOW_ERRNO   8 /* errno may be ERANGE on underflow (C23 7.12.1p6) */
+#define FLAG_UFLOW_ERRNO   8  /* errno may be ERANGE on underflow (C23 7.12.1p6) */
+#define FLAG_DENORM        16 /* subnormal argument or result */
 
 #define cat2(a, b)         a##b
 #define str(a)             #a
@@ -1930,6 +1931,38 @@ makemathname(test_jn_snan)(void)
 {
     return makemathname(jn)(3, makemathname(snanval));
 }
+
+/* Huge arguments are finite: no overflow from the NaN case's x + x */
+static FLOAT_T
+makemathname(test_j0_big)(void)
+{
+    return makemathname(j0)(makemathname(big));
+}
+static FLOAT_T
+makemathname(test_j1_big)(void)
+{
+    return makemathname(j1)(makemathname(big));
+}
+static FLOAT_T
+makemathname(test_jn_big)(void)
+{
+    return makemathname(jn)(3, makemathname(big));
+}
+static FLOAT_T
+makemathname(test_y0_big)(void)
+{
+    return makemathname(y0)(makemathname(big));
+}
+static FLOAT_T
+makemathname(test_y1_big)(void)
+{
+    return makemathname(y1)(makemathname(big));
+}
+static FLOAT_T
+makemathname(test_yn_big)(void)
+{
+    return makemathname(yn)(3, makemathname(big));
+}
 #endif
 
 #endif
@@ -3657,6 +3690,43 @@ makemathname(test_remainder_neg1_2)(void)
     return makemathname(remainder)(-makemathname(one), makemathname(two));
 }
 
+static FLOAT_T
+makemathname(test_remquo_inf_2)(void)
+{
+    int quo;
+    return makemathname(remquo)(makemathname(infval), makemathname(two), &quo);
+}
+static FLOAT_T
+makemathname(test_remquo_2_0)(void)
+{
+    int quo;
+    return makemathname(remquo)(makemathname(two), makemathname(zero), &quo);
+}
+static FLOAT_T
+makemathname(test_remquo_inf_0)(void)
+{
+    int quo;
+    return makemathname(remquo)(makemathname(infval), makemathname(zero), &quo);
+}
+static FLOAT_T
+makemathname(test_remquo_qnan_0)(void)
+{
+    int quo;
+    return makemathname(remquo)(makemathname(qnanval), makemathname(zero), &quo);
+}
+static FLOAT_T
+makemathname(test_remquo_inf_qnan)(void)
+{
+    int quo;
+    return makemathname(remquo)(makemathname(infval), makemathname(qnanval), &quo);
+}
+static FLOAT_T
+makemathname(test_remquo_1_2)(void)
+{
+    int quo;
+    return makemathname(remquo)(makemathname(one), makemathname(two), &quo);
+}
+
 #endif
 
 static FLOAT_T
@@ -3902,6 +3972,22 @@ makemathname(test_yn_0)(void)
 {
     return makemathname(yn)(2, makemathname(zero));
 }
+/* yn(-n, x) is (-1)^n yn(n, x) */
+static FLOAT_T
+makemathname(test_yn_neg1_0)(void)
+{
+    return makemathname(yn)(-1, makemathname(zero));
+}
+static FLOAT_T
+makemathname(test_yn_neg2_0)(void)
+{
+    return makemathname(yn)(-2, makemathname(zero));
+}
+static FLOAT_T
+makemathname(test_yn_neg3_0)(void)
+{
+    return makemathname(yn)(-3, makemathname(zero));
+}
 #endif
 
 #endif
@@ -4136,8 +4222,8 @@ TEST_CONST struct {
     TEST(atan2_qnany, (FLOAT_T)NAN, 0, 0),
     TEST(atan2_snanx, (FLOAT_T)NAN, FE_INVALID, 0),
     TEST(atan2_snany, (FLOAT_T)NAN, FE_INVALID, 0),
-    TEST(atan2_tiny, (FLOAT_T)0.0, FE_UNDERFLOW | FE_INEXACT, ERANGE),
-    TEST(atan2_nottiny, PI_VAL, 0, 0),
+    TESTF(atan2_tiny, (FLOAT_T)0.0, FE_UNDERFLOW | FE_INEXACT, ERANGE, FLAG_DENORM),
+    TESTF(atan2_nottiny, PI_VAL, 0, 0, FLAG_DENORM),
 
     TEST(atanh_qnan, (FLOAT_T)NAN, 0, 0),
     TEST(atanh_snan, (FLOAT_T)NAN, FE_INVALID, 0),
@@ -4191,8 +4277,8 @@ TEST_CONST struct {
     TEST(erf_neg0, -(FLOAT_T)0, 0, 0),
     TEST(erf_inf, (FLOAT_T)1.0, 0, 0),
     TEST(erf_neginf, -(FLOAT_T)1.0, 0, 0),
-    TEST(erf_small, (FLOAT_T)2.0 * (FLOAT_T)SMALL / (FLOAT_T)1.772453850905516027298167,
-         FE_UNDERFLOW, 0),
+    TESTF(erf_small, (FLOAT_T)2.0 * (FLOAT_T)SMALL / (FLOAT_T)1.772453850905516027298167,
+          FE_UNDERFLOW, 0, FLAG_DENORM),
 
     TEST(exp_qnan, (FLOAT_T)NAN, 0, 0),
     TEST(exp_snan, (FLOAT_T)NAN, FE_INVALID, 0),
@@ -4297,10 +4383,10 @@ TEST_CONST struct {
 #ifndef SIMPLE_MATH_ONLY
     TEST(fma_big_big_1, (FLOAT_T)INFINITY, FE_OVERFLOW, 0),
     TEST(fma_big_negbig_1, -(FLOAT_T)INFINITY, FE_OVERFLOW, 0),
-    TEST(fma_small_small_1, (FLOAT_T)1.0, FE_INEXACT, 0),
-    TEST(fma_small_negsmall_1, (FLOAT_T)1.0, FE_INEXACT, 0),
-    TEST(fma_small_small_0, (FLOAT_T)0.0, FE_UNDERFLOW, 0),
-    TEST(fma_small_negsmall_0, -(FLOAT_T)0.0, FE_UNDERFLOW, 0),
+    TESTF(fma_small_small_1, (FLOAT_T)1.0, FE_INEXACT, 0, FLAG_DENORM),
+    TESTF(fma_small_negsmall_1, (FLOAT_T)1.0, FE_INEXACT, 0, FLAG_DENORM),
+    TESTF(fma_small_small_0, (FLOAT_T)0.0, FE_UNDERFLOW, 0, FLAG_DENORM),
+    TESTF(fma_small_negsmall_0, -(FLOAT_T)0.0, FE_UNDERFLOW, 0, FLAG_DENORM),
     TEST(fma_qnan_1_1, (FLOAT_T)NAN, 0, 0),
     TEST(fma_1_qnan_1, (FLOAT_T)NAN, 0, 0),
     TEST(fma_1_1_qnan, (FLOAT_T)NAN, 0, 0),
@@ -4500,6 +4586,14 @@ TEST_CONST struct {
     TEST(jn_inf, 0, 0, 0),
     TEST(jn_qnan, (FLOAT_T)NAN, 0, 0),
     TEST(jn_snan, (FLOAT_T)NAN, FE_INVALID, 0),
+    /* Huge arguments don't overflow. jnf and ynf raise underflow too, so jn and yn expect inexact,
+       which masks it */
+    TESTF(j0_big, 0, 0, 0, FLAG_ANY_VALUE),
+    TESTF(j1_big, 0, 0, 0, FLAG_ANY_VALUE),
+    TESTF(jn_big, 0, FE_INEXACT, 0, FLAG_ANY_VALUE),
+    TESTF(y0_big, 0, 0, 0, FLAG_ANY_VALUE),
+    TESTF(y1_big, 0, 0, 0, FLAG_ANY_VALUE),
+    TESTF(yn_big, 0, FE_INEXACT, 0, FLAG_ANY_VALUE),
 #endif
 
 #endif
@@ -4595,8 +4689,8 @@ TEST_CONST struct {
 
     TEST(logb_qnan, (FLOAT_T)NAN, 0, 0),
     TEST(logb_snan, (FLOAT_T)NAN, FE_INVALID, 0),
-    TEST(logb_0, -(FLOAT_T)INFINITY, FE_DIVBYZERO, 0),
-    TEST(logb_neg0, -(FLOAT_T)INFINITY, FE_DIVBYZERO, 0),
+    TEST(logb_0, -(FLOAT_T)INFINITY, FE_DIVBYZERO, LOGB_POLE_ERRNO),
+    TEST(logb_neg0, -(FLOAT_T)INFINITY, FE_DIVBYZERO, LOGB_POLE_ERRNO),
     TEST(logb_inf, (FLOAT_T)INFINITY, 0, 0),
     TEST(logb_neginf, (FLOAT_T)INFINITY, 0, 0),
 
@@ -4662,12 +4756,12 @@ TEST_CONST struct {
     TEST(pow_neg0_neghalf, (FLOAT_T)INFINITY, FE_DIVBYZERO, ERANGE),
     TEST(pow_0_neg3, (FLOAT_T)INFINITY, FE_DIVBYZERO, ERANGE),
     TEST(pow_neg0_neg3, (FLOAT_T)-INFINITY, FE_DIVBYZERO, ERANGE),
-    TEST(pow_negsmall_negbigodd, (FLOAT_T)-INFINITY, FE_OVERFLOW, ERANGE),
+    TESTF(pow_negsmall_negbigodd, (FLOAT_T)-INFINITY, FE_OVERFLOW, ERANGE, FLAG_DENORM),
     TEST(pow_negbig_bigodd, (FLOAT_T)-INFINITY, FE_OVERFLOW, ERANGE),
-    TEST(pow_negsmall_negbigeven, (FLOAT_T)INFINITY, FE_OVERFLOW, ERANGE),
+    TESTF(pow_negsmall_negbigeven, (FLOAT_T)INFINITY, FE_OVERFLOW, ERANGE, FLAG_DENORM),
     TEST(pow_negbig_bigeven, (FLOAT_T)INFINITY, FE_OVERFLOW, ERANGE),
-    TEST(pow_min_neg1, (FLOAT_T)INFINITY, FE_OVERFLOW, ERANGE),
-    TEST(pow_negmin_neg1, (FLOAT_T)-INFINITY, FE_OVERFLOW, ERANGE),
+    TESTF(pow_min_neg1, (FLOAT_T)INFINITY, FE_OVERFLOW, ERANGE, FLAG_DENORM),
+    TESTF(pow_negmin_neg1, (FLOAT_T)-INFINITY, FE_OVERFLOW, ERANGE, FLAG_DENORM),
     TEST(pow_inf_inf, (FLOAT_T)INFINITY, 0, 0),
     TEST(pow_inf_neginf, (FLOAT_T)0, 0, 0),
     TEST(pow_neginf_inf, (FLOAT_T)INFINITY, 0, 0),
@@ -4692,6 +4786,12 @@ TEST_CONST struct {
     TEST(remainder_2_0, (FLOAT_T)NAN, FE_INVALID, EDOM),
     TEST(remainder_1_2, (FLOAT_T)1.0, 0, 0),
     TEST(remainder_neg1_2, -(FLOAT_T)1.0, 0, 0),
+    TEST(remquo_inf_2, (FLOAT_T)NAN, FE_INVALID, REMQUO_DOMAIN_ERRNO),
+    TEST(remquo_2_0, (FLOAT_T)NAN, FE_INVALID, REMQUO_DOMAIN_ERRNO),
+    TEST(remquo_inf_0, (FLOAT_T)NAN, FE_INVALID, REMQUO_DOMAIN_ERRNO),
+    TEST(remquo_qnan_0, (FLOAT_T)NAN, 0, 0),
+    TEST(remquo_inf_qnan, (FLOAT_T)NAN, 0, 0),
+    TEST(remquo_1_2, (FLOAT_T)1.0, 0, 0),
 #endif
 
     TEST(rint_qnan, (FLOAT_T)NAN, 0, 0),
@@ -4727,33 +4827,33 @@ TEST_CONST struct {
 
     TESTF(nextafter_0_neg0, -(FLOAT_T)0, 0, 0, FLAG_ZEROSIGN),
     TESTF(nextafter_neg0_0, (FLOAT_T)0, 0, 0, FLAG_ZEROSIGN),
-    TESTF(nextafter_0_1, (FLOAT_T)MIN_VAL, FE_UNDERFLOW, 0, FLAG_ZEROSIGN),
-    TESTF(nextafter_0_neg1, -(FLOAT_T)MIN_VAL, FE_UNDERFLOW, 0, FLAG_ZEROSIGN),
+    TESTF(nextafter_0_1, (FLOAT_T)MIN_VAL, FE_UNDERFLOW, 0, FLAG_ZEROSIGN | FLAG_DENORM),
+    TESTF(nextafter_0_neg1, -(FLOAT_T)MIN_VAL, FE_UNDERFLOW, 0, FLAG_ZEROSIGN | FLAG_DENORM),
     TESTF(nextafter_min_1, (FLOAT_T)MIN_VAL + (FLOAT_T)MIN_VAL, FE_UNDERFLOW, ERANGE,
-          FLAG_ZEROSIGN),
+          FLAG_ZEROSIGN | FLAG_DENORM),
     TESTF(nextafter_negmin_neg1, -(FLOAT_T)MIN_VAL - (FLOAT_T)MIN_VAL, FE_UNDERFLOW, ERANGE,
-          FLAG_ZEROSIGN),
+          FLAG_ZEROSIGN | FLAG_DENORM),
     TESTF(nextafter_qnan_1, (FLOAT_T)NAN, 0, 0, FLAG_ZEROSIGN),
     TESTF(nextafter_snan_1, (FLOAT_T)NAN, FE_INVALID, 0, FLAG_ZEROSIGN),
     TESTF(nextafter_1_qnan, (FLOAT_T)NAN, 0, 0, FLAG_ZEROSIGN),
     TESTF(nextafter_1_snan, (FLOAT_T)NAN, FE_INVALID, 0, FLAG_ZEROSIGN),
     TESTF(nextafter_max_inf, (FLOAT_T)INFINITY, FE_OVERFLOW, ERANGE, FLAG_ZEROSIGN),
     TESTF(nextafter_negmax_neginf, -(FLOAT_T)INFINITY, FE_OVERFLOW, ERANGE, FLAG_ZEROSIGN),
-    TESTF(nextafter_min_0, (FLOAT_T)0.0, FE_UNDERFLOW, ERANGE, FLAG_ZEROSIGN),
-    TESTF(nextafter_negmin_0, (FLOAT_T)-0.0, FE_UNDERFLOW, ERANGE, FLAG_ZEROSIGN),
+    TESTF(nextafter_min_0, (FLOAT_T)0.0, FE_UNDERFLOW, ERANGE, FLAG_ZEROSIGN | FLAG_DENORM),
+    TESTF(nextafter_negmin_0, (FLOAT_T)-0.0, FE_UNDERFLOW, ERANGE, FLAG_ZEROSIGN | FLAG_DENORM),
     TESTF(nextafter_1_2, (FLOAT_T)1.0 + EPSILON_VAL, 0, 0, FLAG_ZEROSIGN),
     TESTF(nextafter_neg1_neg2, -(FLOAT_T)1.0 - EPSILON_VAL, 0, 0, FLAG_ZEROSIGN),
 
-    TESTF(nextup_0, (FLOAT_T)MIN_VAL, 0, 0, FLAG_ZEROSIGN),
-    TESTF(nextup_neg0, (FLOAT_T)MIN_VAL, 0, 0, FLAG_ZEROSIGN),
-    TESTF(nextup_negmin, (FLOAT_T)-0.0, 0, 0, FLAG_ZEROSIGN),
+    TESTF(nextup_0, (FLOAT_T)MIN_VAL, 0, 0, FLAG_ZEROSIGN | FLAG_DENORM),
+    TESTF(nextup_neg0, (FLOAT_T)MIN_VAL, 0, 0, FLAG_ZEROSIGN | FLAG_DENORM),
+    TESTF(nextup_negmin, (FLOAT_T)-0.0, 0, 0, FLAG_ZEROSIGN | FLAG_DENORM),
     TESTF(nextup_max, (FLOAT_T)INFINITY, 0, 0, FLAG_ZEROSIGN),
     TESTF(nextup_qnan, (FLOAT_T)NAN, 0, 0, FLAG_ZEROSIGN),
     TESTF(nextup_snan, (FLOAT_T)NAN, FE_INVALID, 0, FLAG_ZEROSIGN),
 
-    TESTF(nextdown_0, (FLOAT_T)-MIN_VAL, 0, 0, FLAG_ZEROSIGN),
-    TESTF(nextdown_neg0, (FLOAT_T)-MIN_VAL, 0, 0, FLAG_ZEROSIGN),
-    TESTF(nextdown_min, (FLOAT_T)0.0, 0, 0, FLAG_ZEROSIGN),
+    TESTF(nextdown_0, (FLOAT_T)-MIN_VAL, 0, 0, FLAG_ZEROSIGN | FLAG_DENORM),
+    TESTF(nextdown_neg0, (FLOAT_T)-MIN_VAL, 0, 0, FLAG_ZEROSIGN | FLAG_DENORM),
+    TESTF(nextdown_min, (FLOAT_T)0.0, 0, 0, FLAG_ZEROSIGN | FLAG_DENORM),
     TESTF(nextdown_negmax, (FLOAT_T)-INFINITY, 0, 0, FLAG_ZEROSIGN),
     TESTF(nextdown_qnan, (FLOAT_T)NAN, 0, 0, FLAG_ZEROSIGN),
     TESTF(nextdown_snan, (FLOAT_T)NAN, FE_INVALID, 0, FLAG_ZEROSIGN),
@@ -4761,12 +4861,12 @@ TEST_CONST struct {
 #if defined(_TEST_LONG_DOUBLE) && !defined(NO_NEXTTOWARD)
     TESTF(nexttoward_0_neg0, (FLOAT_T)-0.0, 0, 0, FLAG_ZEROSIGN),
     TESTF(nexttoward_neg0_0, (FLOAT_T)0.0, 0, 0, FLAG_ZEROSIGN),
-    TESTF(nexttoward_0_1, (FLOAT_T)MIN_VAL, FE_UNDERFLOW, 0, FLAG_ZEROSIGN),
-    TESTF(nexttoward_0_neg1, -(FLOAT_T)MIN_VAL, FE_UNDERFLOW, 0, FLAG_ZEROSIGN),
+    TESTF(nexttoward_0_1, (FLOAT_T)MIN_VAL, FE_UNDERFLOW, 0, FLAG_ZEROSIGN | FLAG_DENORM),
+    TESTF(nexttoward_0_neg1, -(FLOAT_T)MIN_VAL, FE_UNDERFLOW, 0, FLAG_ZEROSIGN | FLAG_DENORM),
     TESTF(nexttoward_min_1, (FLOAT_T)MIN_VAL + (FLOAT_T)MIN_VAL, FE_UNDERFLOW, ERANGE,
-          FLAG_ZEROSIGN),
+          FLAG_ZEROSIGN | FLAG_DENORM),
     TESTF(nexttoward_negmin_neg1, -(FLOAT_T)MIN_VAL - (FLOAT_T)MIN_VAL, FE_UNDERFLOW, ERANGE,
-          FLAG_ZEROSIGN),
+          FLAG_ZEROSIGN | FLAG_DENORM),
     TESTF(nexttoward_qnan_1, (FLOAT_T)NAN, 0, 0, FLAG_ZEROSIGN),
     TESTF(nexttoward_snan_1, (FLOAT_T)NAN, FE_INVALID, 0, FLAG_ZEROSIGN),
     TESTF(nexttoward_1_qnan, (FLOAT_T)NAN, 0, 0, FLAG_ZEROSIGN),
@@ -4775,8 +4875,8 @@ TEST_CONST struct {
 #endif
     TESTF(nexttoward_max_inf, (FLOAT_T)INFINITY, FE_OVERFLOW, ERANGE, FLAG_ZEROSIGN),
     TESTF(nexttoward_negmax_neginf, -(FLOAT_T)INFINITY, FE_OVERFLOW, ERANGE, FLAG_ZEROSIGN),
-    TESTF(nexttoward_min_0, (FLOAT_T)0.0, FE_UNDERFLOW, ERANGE, FLAG_ZEROSIGN),
-    TESTF(nexttoward_negmin_0, (FLOAT_T)-0.0, FE_UNDERFLOW, ERANGE, FLAG_ZEROSIGN),
+    TESTF(nexttoward_min_0, (FLOAT_T)0.0, FE_UNDERFLOW, ERANGE, FLAG_ZEROSIGN | FLAG_DENORM),
+    TESTF(nexttoward_negmin_0, (FLOAT_T)-0.0, FE_UNDERFLOW, ERANGE, FLAG_ZEROSIGN | FLAG_DENORM),
     TESTF(nexttoward_1_2, (FLOAT_T)1.0 + EPSILON_VAL, 0, 0, FLAG_ZEROSIGN),
     TESTF(nexttoward_neg1_neg2, -(FLOAT_T)1.0 - EPSILON_VAL, 0, 0, FLAG_ZEROSIGN),
 #endif
@@ -4807,7 +4907,7 @@ TEST_CONST struct {
     TEST(sin_qnan, (FLOAT_T)NAN, 0, 0),
     TEST(sin_snan, (FLOAT_T)NAN, FE_INVALID, 0),
     TEST(sin_pio2, (FLOAT_T)1.0, FE_INEXACT, 0),
-    TESTF(sin_small, (FLOAT_T)SMALL, FE_UNDERFLOW | FE_INEXACT, 0, FLAG_UFLOW_ERRNO),
+    TESTF(sin_small, (FLOAT_T)SMALL, FE_UNDERFLOW | FE_INEXACT, 0, FLAG_UFLOW_ERRNO | FLAG_DENORM),
     TESTF(sin_0, (FLOAT_T)0.0, 0, 0, FLAG_ZEROSIGN),
     TESTF(sin_neg0, (FLOAT_T)-0.0, 0, 0, FLAG_ZEROSIGN),
 
@@ -4887,8 +4987,8 @@ TEST_CONST struct {
 /* ld128 tgamma sits atop lgamma which is not accurate for this value */
 #if defined(__PICOLIBC__) && defined(TEST_LONG_DOUBLE) && __LDBL_MANT_DIG__ == 113
 #else
-    TEST(tgamma_small, (FLOAT_T)INFINITY, FE_OVERFLOW, ERANGE),
-    TEST(tgamma_negsmall, -(FLOAT_T)INFINITY, FE_OVERFLOW, ERANGE),
+    TESTF(tgamma_small, (FLOAT_T)INFINITY, FE_OVERFLOW, ERANGE, FLAG_DENORM),
+    TESTF(tgamma_negsmall, -(FLOAT_T)INFINITY, FE_OVERFLOW, ERANGE, FLAG_DENORM),
 #endif
 
 #ifndef NO_BESSEL_TESTS
@@ -4908,24 +5008,31 @@ TEST_CONST struct {
     TEST(yn_qnan, (FLOAT_T)NAN, 0, 0),
     TEST(yn_snan, (FLOAT_T)NAN, FE_INVALID, 0),
     TEST(yn_0, -(FLOAT_T)INFINITY, FE_DIVBYZERO, ERANGE),
+    TEST(yn_neg1_0, (FLOAT_T)INFINITY, FE_DIVBYZERO, ERANGE),
+    TEST(yn_neg2_0, -(FLOAT_T)INFINITY, FE_DIVBYZERO, ERANGE),
+    TEST(yn_neg3_0, (FLOAT_T)INFINITY, FE_DIVBYZERO, ERANGE),
     TEST(yn_neg, (FLOAT_T)NAN, FE_INVALID, EDOM),
 #endif
 #endif
 
 #ifndef SIMPLE_MATH_ONLY
-    TESTF(tan_small, (FLOAT_T)SMALL, FE_UNDERFLOW | FE_INEXACT, 0, FLAG_UFLOW_ERRNO),
-    TESTF(asin_small, (FLOAT_T)SMALL, FE_UNDERFLOW | FE_INEXACT, 0, FLAG_UFLOW_ERRNO),
-    TESTF(atan_small, (FLOAT_T)SMALL, FE_UNDERFLOW | FE_INEXACT, 0, FLAG_UFLOW_ERRNO),
-    TESTF(sinh_small, (FLOAT_T)SMALL, FE_UNDERFLOW | FE_INEXACT, 0, FLAG_UFLOW_ERRNO),
-    TESTF(tanh_small, (FLOAT_T)SMALL, FE_UNDERFLOW | FE_INEXACT, 0, FLAG_UFLOW_ERRNO),
-    TESTF(asinh_small, (FLOAT_T)SMALL, FE_UNDERFLOW | FE_INEXACT, 0, FLAG_UFLOW_ERRNO),
-    TESTF(atanh_small, (FLOAT_T)SMALL, FE_UNDERFLOW | FE_INEXACT, 0, FLAG_UFLOW_ERRNO),
-    TESTF(expm1_small, (FLOAT_T)SMALL, FE_UNDERFLOW | FE_INEXACT, 0, FLAG_UFLOW_ERRNO),
-    TESTF(log1p_small, (FLOAT_T)SMALL, FE_UNDERFLOW | FE_INEXACT, 0, FLAG_UFLOW_ERRNO),
+    TESTF(tan_small, (FLOAT_T)SMALL, FE_UNDERFLOW | FE_INEXACT, 0, FLAG_UFLOW_ERRNO | FLAG_DENORM),
+    TESTF(asin_small, (FLOAT_T)SMALL, FE_UNDERFLOW | FE_INEXACT, 0, FLAG_UFLOW_ERRNO | FLAG_DENORM),
+    TESTF(atan_small, (FLOAT_T)SMALL, FE_UNDERFLOW | FE_INEXACT, 0, FLAG_UFLOW_ERRNO | FLAG_DENORM),
+    TESTF(sinh_small, (FLOAT_T)SMALL, FE_UNDERFLOW | FE_INEXACT, 0, FLAG_UFLOW_ERRNO | FLAG_DENORM),
+    TESTF(tanh_small, (FLOAT_T)SMALL, FE_UNDERFLOW | FE_INEXACT, 0, FLAG_UFLOW_ERRNO | FLAG_DENORM),
+    TESTF(asinh_small, (FLOAT_T)SMALL, FE_UNDERFLOW | FE_INEXACT, 0,
+          FLAG_UFLOW_ERRNO | FLAG_DENORM),
+    TESTF(atanh_small, (FLOAT_T)SMALL, FE_UNDERFLOW | FE_INEXACT, 0,
+          FLAG_UFLOW_ERRNO | FLAG_DENORM),
+    TESTF(expm1_small, (FLOAT_T)SMALL, FE_UNDERFLOW | FE_INEXACT, 0,
+          FLAG_UFLOW_ERRNO | FLAG_DENORM),
+    TESTF(log1p_small, (FLOAT_T)SMALL, FE_UNDERFLOW | FE_INEXACT, 0,
+          FLAG_UFLOW_ERRNO | FLAG_DENORM),
     TESTF(atan2_small, (FLOAT_T)2.0 * (FLOAT_T)SMALL, FE_UNDERFLOW | FE_INEXACT, 0,
-          FLAG_UFLOW_ERRNO),
+          FLAG_UFLOW_ERRNO | FLAG_DENORM),
     TESTF(exp_subnormal, (FLOAT_T)0.0, FE_UNDERFLOW | FE_INEXACT, 0,
-          FLAG_ANY_VALUE | FLAG_UFLOW_ERRNO),
+          FLAG_ANY_VALUE | FLAG_UFLOW_ERRNO | FLAG_DENORM),
 #endif
     { 0 },
 };
@@ -5177,7 +5284,7 @@ makemathname(check_except)(void)
             }
         }
     }
-    if (FE_UNDERFLOW != 0) {
+    if (FE_UNDERFLOW != 0 && HAS_DENORM()) {
         if (EXCEPTION_TEST) {
             if (!makemathname(has_uflow)()) {
                 printf("Exceptions claim to be supported, but %g*%g doesn't raise FE_UNDERFLOW\n",
@@ -5233,6 +5340,8 @@ makemathname(run_tests)(void)
     }
 
     for (t = 0; makemathname(tests)[t].func; t++) {
+        if ((makemathname(tests)[t].flags & FLAG_DENORM) && !HAS_DENORM())
+            continue;
         printed = 0;
         errno = 0;
         feclearexcept(FE_ALL_EXCEPT);

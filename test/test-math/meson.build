@@ -164,16 +164,19 @@ tests_complex_exp = [
 
 tests_complex_other = [
   'test-csqrt',
+  'test-csqrt-special',
   'test-complex-funcs',
   'test-tgmath',
 ]
 
 tests_other = [
   'test-fenv',
+  'test-fenv-names',
   'test-fma',
   'test-fp-fast-fma',
   'test-long-double',
   'test-math-errhandling',
+  'test-math_h',
   'test-math-funcs',
   'test-narrow-fenv',
   'test-rounding-mode',
@@ -207,7 +210,9 @@ test_extra_c_args = {
 
 test_args = {}
 
+# glibc lacks the POSIX.1-2024 M_ constants
 test_skip_native = [
+  'test-math_h',
 ]
 
 # Memory-constrained-target knob (option `tests-math-tiny`): when

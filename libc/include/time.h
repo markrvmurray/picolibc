@@ -152,7 +152,7 @@ typedef __pid_t pid_t; /* process id */
 
 #endif
 
-#if defined(_POSIX_MONOTONIC_CLOCK) || __GNU_VISIBLE || __POSIX_VISIBLE >= 200112
+#if __GNU_VISIBLE || __POSIX_VISIBLE >= 200112
 
 /*  The identifier for the system-wide monotonic clock, which is defined
  *  as a clock whose value cannot be set via clock_settime() and which
@@ -262,7 +262,7 @@ size_t strftime(char * __restrict _s, size_t _maxsize, const char * __restrict _
 int    timespec_get(struct timespec *_ts, int _base) __picolibc_export;
 
 #if __ISO_C_VISIBLE >= 2023
-int timespec_getres(struct timespec *_ts, int base) __picolibc_export;
+int timespec_getres(struct timespec *_ts, int _base) __picolibc_export;
 #endif
 
 #if __POSIX_VISIBLE
@@ -302,7 +302,7 @@ int timer_settime(timer_t timerid, int flags, const struct itimerspec * __restri
 
 void tzset(void) __picolibc_export;
 
-#if __STDC_WANT_LIB_EXT1__ == 1
+#if defined(__STDC_WANT_LIB_EXT1__) && __STDC_WANT_LIB_EXT1__ == 1
 #ifndef __STDC_LIB_EXT1__
 #define __STDC_LIB_EXT1__ 1
 #endif

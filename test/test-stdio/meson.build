@@ -50,6 +50,7 @@ tests = [
   'test-strfromf',
   'test-vfprintf-s',
   'test-vsnprintf-s',
+  'test-stdin-stream',
   'test-ungetc',
   'test-ungetc-reposition',
   'test-fseek-failure',
@@ -111,10 +112,12 @@ if enable_native_tests and oslib_test_variant == ''
   tests += [
     'test-bufio-lock-init',
     'test-flockfile',
+    'test-ftrylockfile',
   ]
   test_extra_libs = {
     'test-bufio-lock-init' : native_lib,
-    'test-flockfile' : native_lib
+    'test-flockfile' : native_lib,
+    'test-ftrylockfile' : native_lib
   }
 endif
 
@@ -129,6 +132,7 @@ if tests_enable_posix_io
     'test-fflush-input-error',
     'test-ungetc-fflush',
     'test-fopen',
+    'test-fputc',
     'test-fread-fwrite',
     'test-mktemp',
     'test-setvbuf',

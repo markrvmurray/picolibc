@@ -33,16 +33,17 @@
  * OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-#include "local-linux.h"
-#include <linux/linux-errno.h>
+#ifndef _LINUX_RUSAGE_STRUCT_H_
+#define _LINUX_RUSAGE_STRUCT_H_
 
-long
-_syscall_error(long ret)
-{
-    unsigned long linux_errno = (unsigned long)-ret;
-    if (linux_errno < sizeof(__errno_map) / sizeof(__errno_map[0]))
-        errno = (int)__errno_map[linux_errno];
-    else
-        errno = EINVAL;
-    return -1;
-}
+struct __kernel_rusage {
+    struct __kernel_timeval ru_utime;
+    struct __kernel_timeval ru_stime;
+    __uint8_t               __adjust_32[112];
+};
+
+#define SIMPLE_MAP_RUSAGE(_t, _f) \
+    do {                          \
+    } while (0)
+
+#endif /* _LINUX_RUSAGE_STRUCT_H_ */

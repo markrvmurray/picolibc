@@ -252,47 +252,27 @@ bufio_get_buf_size(int fd)
 #endif
 
 #ifdef __STDIO_EXIT_FLUSH
-extern FILE *__stdio_file_list;
-
-static inline void
-bufio_add_file(FILE *f)
-{
-    struct __file_bufio *bf = (struct __file_bufio *)f;
-
-    __LIBC_LOCK();
-    bf->next = __stdio_file_list;
-    __stdio_file_list = &(bf->xfile.cfile.file);
-    __LIBC_UNLOCK();
-}
-
-static inline void
-bufio_remove_file(FILE *f)
-{
-    FILE               **prev;
-    struct __file_bufio *bf;
-
-    __LIBC_LOCK();
-    for (prev = &__stdio_file_list; (bf = (struct __file_bufio *)*prev); prev = &bf->next) {
-        if (&(bf->xfile.cfile.file) == f) {
-            *prev = bf->next;
-            break;
-        }
-    }
-    __LIBC_UNLOCK();
-}
+/* The list of open streams flushed by fflush(NULL) and at exit; see bufio_exit_flush.c */
+void __bufio_add_file(FILE *f);
+void __bufio_remove_file(FILE *f) __weak;
+int  __bufio_flush_all(void) __weak;
+#define bufio_add_file(f) __bufio_add_file(f)
+#define bufio_remove_file(f)        \
+    do {                            \
+        if (__bufio_remove_file)    \
+            __bufio_remove_file(f); \
+    } while (0)
 #else
 #define bufio_add_file(f)
-#define bufio_remove_file(f)
+#define bufio_remove_file(f) ((void)(f))
 #endif
 
-int  __stdio_flags(const char *mode, int *optr);
-
-void _bufio_exit_flush(void) __weak;
+int __stdio_flags(const char *mode, int *optr);
 
 #ifdef __STDIO_LOCKING
 void __flockfile_init(FILE *f);
-#define __LOCK_NONE                    ((_LOCK_RECURSIVE_T)(uintptr_t)1)
-#define __LOCK_INIT_NONE               .lock = __LOCK_NONE
+#define __STDIO_LOCK_NONE              ((_LOCK_RECURSIVE_T)(uintptr_t)1)
+#define __LOCK_INIT_NONE               .lock = __STDIO_LOCK_NONE
 #define __stdio_acquire_file(f)        __acquire_capability((f)->lock)
 #define __stdio_try_acquire_file(r, f) __try_acquire_capability(r, (f)->lock)
 #define __stdio_release_file(f)        __release_capability((f)->lock)
@@ -316,7 +296,7 @@ __flockfile(FILE *f) __stdio_acquire_file(f) __no_thread_safety_analysis
 #ifdef __STDIO_LOCKING
     if (!f->lock)
         __flockfile_init(f);
-    if (f->lock != __LOCK_NONE)
+    if (f->lock != __STDIO_LOCK_NONE)
         __lock_acquire_recursive(f->lock);
 #endif
 }
@@ -326,7 +306,7 @@ __funlockfile(FILE *f) __stdio_release_file(f) __no_thread_safety_analysis
 {
     (void)f;
 #ifdef __STDIO_LOCKING
-    if (f->lock != __LOCK_NONE)
+    if (f->lock != __STDIO_LOCK_NONE)
         __lock_release_recursive(f->lock);
 #endif
 }
@@ -337,9 +317,14 @@ __flockfile_close(FILE *f) __stdio_release_file(f) __no_thread_safety_analysis
     int ret = 0;
     (void)f;
 #ifdef __STDIO_LOCKING
-    if (f->lock && f->lock != __LOCK_NONE) {
+    if (f->lock && f->lock != __STDIO_LOCK_NONE) {
         ret = fflush(f);
         __lock_close(f->lock);
+        /*
+         * Static streams (stdin, stdout, stderr) outlive fclose and
+         * are still flushed at exit; don't leave a freed lock behind
+         */
+        f->lock = __STDIO_LOCK_NONE;
     }
 #endif
     return ret;

@@ -49,12 +49,12 @@ FILE * const __linux_stderr = &__stderr.xfile.cfile.file;
 
 __weak_reference(__linux_stderr, stderr);
 
-#if __PICOLIBC_STDERR_BUFSIZE > 1
+#if __PICOLIBC_STDERR_BUFSIZ > 1
 /*
  * Add a destructor function to get stderr flushed on
  * exit
  */
-__attribute__((destructor(101))) static void
+__destructor(99) static void
 linux_exit(void)
 {
     fflush(stderr);

@@ -180,7 +180,6 @@ __hash_open(const char *file, int flags, int mode, int dflags,
          * max_bucket + 1.
          */
         nsegs = (hashp->MAX_BUCKET + 1 + hashp->SGSIZE - 1) / hashp->SGSIZE;
-        hashp->nsegs = 0;
         if (alloc_segs(hashp, nsegs))
             /*
              * If alloc_segs fails, table will have been destroyed
@@ -704,10 +703,13 @@ hash_seq(const DB *dbp, DBT *key, DBT *data, u_int flag)
 #ifdef HASH_STATISTICS
     hash_accesses++;
 #endif
-    if ((hashp->cbucket < 0) || (flag == R_FIRST)) {
+    if (flag == R_FIRST) {
         hashp->cbucket = 0;
         hashp->cndx = 1;
         hashp->cpage = NULL;
+    } else if (hashp->cbucket < 0) {
+        /* Past the end, the scan stays there until it is restarted */
+        return (ABNORMAL);
     }
 
     for (bp = NULL; !bp || !bp[0];) {
@@ -885,7 +887,8 @@ alloc_segs(HTAB *hashp, int nsegs)
         return (-1);
     }
     hashp->dir[0] = store;
-    for (i = 1; i < nsegs; i++, hashp->nsegs++)
+    hashp->nsegs = nsegs;
+    for (i = 1; i < nsegs; i++)
         hashp->dir[i] = &store[i << hashp->SSHIFT];
     return (0);
 }

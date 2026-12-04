@@ -33,11 +33,60 @@
  * OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-#define _ISOC23_SOURCE
-#include <fenv.h>
+#define _DEFAULT_SOURCE
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+/* -fanalyzer loses track of pointers stored in volatile objects */
+#if ((__GNUC__ == 4 && __GNUC_MINOR__ >= 2) || __GNUC__ > 4)
+#pragma GCC diagnostic ignored "-Wpragmas"
+#pragma GCC diagnostic ignored "-Wunknown-warning-option"
+#pragma GCC diagnostic ignored "-Wanalyzer-malloc-leak"
+#endif
+
+/*
+ * POSIX.1-2024: realloc(ptr, 0) either returns an object, or frees ptr
+ * and returns a null pointer with errno set to EINVAL. reallocarray
+ * with a zero count goes the same way. glibc frees and leaves errno.
+ * The results are kept in volatile objects so that the compiler can't
+ * drop the calls.
+ */
 
 int
-fetestexceptflag(const fexcept_t *flagp, int excepts)
+main(void)
 {
-    return *flagp & excepts & FE_ALL_EXCEPT;
+#ifndef __GLIBC__
+    void * volatile p;
+    void * volatile q;
+
+    p = malloc(8);
+    if (!p) {
+        printf("malloc failed\n");
+        return 1;
+    }
+    errno = 0;
+    q = realloc(p, 0);
+    if (q == NULL && errno != EINVAL) {
+        printf("realloc(ptr, 0) returned NULL with errno %d\n", errno);
+        return 1;
+    }
+    free(q);
+
+    p = malloc(8);
+    if (!p) {
+        printf("malloc failed\n");
+        return 1;
+    }
+    errno = 0;
+    q = reallocarray(p, 0, 8);
+    if (q == NULL && errno != EINVAL) {
+        printf("reallocarray(ptr, 0, 8) returned NULL with errno %d\n", errno);
+        return 1;
+    }
+    free(q);
+#endif
+
+    printf("success\n");
+    return 0;
 }

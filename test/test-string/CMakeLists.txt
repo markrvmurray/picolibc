@@ -50,6 +50,10 @@ set(tests
   test-strncat_s
   test-strncpy_s
   test-strnlen_s
+  test-strsep
+  test-strsignal
+  test-strverscmp
+  test-wcwidth
   )
 
 foreach(test IN LISTS tests)

@@ -79,9 +79,11 @@ __noreturn void _exit(int __status) __picolibc_export;
 
 int             access(const char *__path, int __amode) __picolibc_export;
 unsigned        alarm(unsigned __secs) __picolibc_export;
-int             brk(void *) __picolibc_export;
-int             chdir(const char *__path) __picolibc_export;
-int             chown(const char *__path, uid_t __owner, gid_t __group) __picolibc_export;
+#if __BSD_VISIBLE || (__XSI_VISIBLE >= 4 && __POSIX_VISIBLE < 200112)
+int brk(void *__addr) __picolibc_export;
+#endif
+int chdir(const char *__path) __picolibc_export;
+int chown(const char *__path, uid_t __owner, gid_t __group) __picolibc_export;
 #if __BSD_VISIBLE || (__XSI_VISIBLE >= 4 && __POSIX_VISIBLE < 200112)
 int chroot(const char *__path) __picolibc_export;
 #endif
@@ -107,7 +109,7 @@ int daemon(int nochdir, int noclose) __picolibc_export;
 int dup(int __fildes) __picolibc_export;
 int dup2(int __fildes, int __fildes2) __picolibc_export;
 #if __GNU_VISIBLE || __POSIX_VISIBLE >= 202405
-int dup3(int __fildes, int __fildes2, int flags) __picolibc_export;
+int dup3(int __fildes, int __fildes2, int __flag) __picolibc_export;
 #endif
 #if __GNU_VISIBLE
 int eaccess(const char *__path, int __mode) __picolibc_export;
@@ -175,7 +177,7 @@ long gethostid(void) __picolibc_export;
 #endif
 char *getlogin(void) __picolibc_export;
 #if defined(_POSIX_THREAD_SAFE_FUNCTIONS)
-int getlogin_r(char *name, size_t namesize) __picolibc_export;
+int getlogin_r(char *__name, size_t __namesize) __picolibc_export;
 #endif
 #if __BSD_VISIBLE || (__XSI_VISIBLE && __POSIX_VISIBLE < 200112)
 char *getpass(const char *__prompt) __picolibc_export;
@@ -235,7 +237,7 @@ int pthread_atfork(void (*)(void), void (*)(void), void (*)(void)) __picolibc_ex
 #endif
 int pipe(int __fildes[2]) __picolibc_export;
 #if __GNU_VISIBLE || __POSIX_VISIBLE >= 202405
-int pipe2(int __fildes[2], int flags) __picolibc_export;
+int pipe2(int __fildes[2], int __flag) __picolibc_export;
 #endif
 #if __POSIX_VISIBLE >= 200809 || __XSI_VISIBLE >= 500
 ssize_t pread(int __fd, void *__buf, size_t __nbytes, off_t __offset) __picolibc_export;
@@ -267,7 +269,8 @@ int setgroups(int ngroups, const gid_t *grouplist) __picolibc_export;
 int sethostname(const char *, size_t) __picolibc_export;
 #endif
 int setpgid(pid_t __pid, pid_t __pgid) __picolibc_export;
-#if __SVID_VISIBLE || __XSI_VISIBLE >= 500
+/* setpgrp was removed in Issue 8 */
+#if __SVID_VISIBLE || (__XSI_VISIBLE >= 500 && __XSI_VISIBLE < 800)
 int setpgrp(void) __picolibc_export;
 #endif
 #if __BSD_VISIBLE || __XSI_VISIBLE >= 4
@@ -307,7 +310,6 @@ extern __picolibc_export int   optind;
 extern __picolibc_export int   opterr;
 extern __picolibc_export int   optopt;
 int                            getopt(int, char                            *const[], const char *) __picolibc_export;
-extern __picolibc_export int   optreset; /* getopt(3) external variable */
 
 #if __BSD_VISIBLE || (__XSI_VISIBLE >= 4 && __POSIX_VISIBLE < 200809)
 pid_t vfork(void) __picolibc_export;
@@ -323,7 +325,8 @@ int truncate(const char *, off_t __length) __picolibc_export;
 #if __BSD_VISIBLE || __POSIX_VISIBLE < 200112
 int getdtablesize(void) __picolibc_export;
 #endif
-#if __BSD_VISIBLE || __POSIX_VISIBLE >= 200809 || __XSI_VISIBLE >= 500
+/* ualarm was removed in Issue 7 */
+#if __BSD_VISIBLE || (__XSI_VISIBLE >= 500 && __POSIX_VISIBLE < 200809)
 useconds_t ualarm(useconds_t __useconds, useconds_t __interval) __picolibc_export;
 #endif
 
@@ -352,6 +355,12 @@ ssize_t readlinkat(int    __dirfd1, const char    *__restrict __path, char    *_
                    size_t __buflen) __picolibc_export;
 int     symlinkat(const char *, int, const char *) __picolibc_export;
 int     unlinkat(int, const char *, int) __picolibc_export;
+#endif
+
+/* As in <fcntl.h>, for dup3 and pipe2 */
+#if __POSIX_VISIBLE >= 202405
+#include <sys/_fcntl_flags.h>
+#define O_CLOEXEC _FNOINHERIT
 #endif
 
 #define F_OK     0

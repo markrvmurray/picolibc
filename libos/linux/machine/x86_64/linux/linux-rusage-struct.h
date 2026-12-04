@@ -33,23 +33,17 @@
  * OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-        .section .text.syscall
-        .globl syscall
-        .type  syscall, @function
-syscall:
-       	uxtw	x8, w0
-	mov	x0, x1
-	mov	x1, x2
-	mov	x2, x3
-	mov	x3, x4
-	mov	x4, x5
-	mov	x5, x6
-	mov	x6, x7
-	svc	0x0
-	cmn	x0, #4095
-	b.cs	0f
-	ret
-0:
-	b	_syscall_error
+#ifndef _LINUX_RUSAGE_STRUCT_H_
+#define _LINUX_RUSAGE_STRUCT_H_
 
-        .size syscall, . - syscall
+struct __kernel_rusage {
+    struct __kernel_timeval ru_utime;
+    struct __kernel_timeval ru_stime;
+    __uint8_t               __adjust_32[112];
+};
+
+#define SIMPLE_MAP_RUSAGE(_t, _f) \
+    do {                          \
+    } while (0)
+
+#endif /* _LINUX_RUSAGE_STRUCT_H_ */

@@ -13,14 +13,15 @@ All rights reserved.
 #include "local.h"
 #include "../ctype/local.h"
 
+/* The C locale maps each wide character < 0x100 to a byte with the same value */
 int
-__ascii_wctomb(char *s, wchar_t wchar, mbstate_t *state)
+__latin_1_wctomb(char *s, wchar_t wchar, mbstate_t *state)
 {
     (void)state;
     if (s == NULL)
         return 0;
 
-    if (wchar >= 0x80)
+    if ((uwchar_t)wchar >= 0x100)
         return -1;
 
     *s = (char)wchar;
@@ -63,16 +64,17 @@ __utf8_wctomb(char *s, wchar_t wchar, mbstate_t *state)
         return -1;
     }
 #endif
-    if (wchar <= 0x7f) {
+    /* Unsigned, so that negative wchar_t values aren't characters */
+    if ((uwchar_t)wchar <= 0x7f) {
         *s = wchar;
         return 1;
     }
-    if (wchar >= 0x80 && wchar <= 0x7ff) {
+    if ((uwchar_t)wchar >= 0x80 && (uwchar_t)wchar <= 0x7ff) {
         *s++ = 0xc0 | ((wchar & 0x7c0) >> 6);
         *s = 0x80 | (wchar & 0x3f);
         return 2;
     }
-    if (wchar >= 0x800
+    if ((uwchar_t)wchar >= 0x800
 #if __SIZEOF_WCHAR_T__ > 2
         && (uwchar_t)wchar <= 0xffff
 #endif
@@ -293,7 +295,7 @@ ___iso_wctomb(char *s, wchar_t wchar, enum locale_id id, mbstate_t *state)
         return 0;
 
     /* wchars <= 0x9f translate to all ISO charsets directly. */
-    if (wchar >= 0xa0) {
+    if ((uwchar_t)wchar >= 0xa0) {
         unsigned char mb;
 
         if ((uwchar_t)wchar > __iso_8859_max[id - locale_ISO_8859_2])
@@ -307,7 +309,7 @@ ___iso_wctomb(char *s, wchar_t wchar, enum locale_id id, mbstate_t *state)
         return -1;
     }
 
-    if (wchar >= 0x100) {
+    if ((uwchar_t)wchar >= 0x100) {
         return -1;
     }
 
@@ -322,7 +324,7 @@ __iso_8859_1_wctomb(char *s, wchar_t wchar, mbstate_t *state)
     if (s == NULL)
         return 0;
 
-    if (wchar >= 0x100) {
+    if ((uwchar_t)wchar >= 0x100) {
         return -1;
     }
 
@@ -434,7 +436,7 @@ ___cp_wctomb(char *s, wchar_t wchar, int cp_idx, mbstate_t *state)
     if (s == NULL)
         return 0;
 
-    if (wchar >= 0x80) {
+    if ((uwchar_t)wchar >= 0x80) {
         if (cp_idx >= 0) {
             unsigned char mb;
 
@@ -450,7 +452,7 @@ ___cp_wctomb(char *s, wchar_t wchar, int cp_idx, mbstate_t *state)
         }
     }
 
-    if (wchar >= 0x100) {
+    if ((uwchar_t)wchar >= 0x100) {
         return -1;
     }
 
@@ -623,7 +625,7 @@ __cp_103_wctomb(char *s, wchar_t _wchar, mbstate_t *state)
 #endif /* __MB_EXTENDED_CHARSETS_WINDOWS */
 
 const wctomb_p __wctomb[locale_END - locale_BASE] = {
-    [locale_C - locale_BASE] = __ascii_wctomb,
+    [locale_C - locale_BASE] = __latin_1_wctomb,
     [locale_UTF_8 - locale_BASE] = __utf8_wctomb,
 #ifdef __MB_EXTENDED_CHARSETS_UCS
     [locale_UCS_2 - locale_BASE] = __ucs2_wctomb,

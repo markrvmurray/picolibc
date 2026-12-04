@@ -35,13 +35,22 @@
 
 set(tests
   test-access
+  test-clock-ids
   test-fnmatch
   test-getcwd
   test-getdelim
   test-grp
+  test-hsearch
+  test-ndbm
+  test-ndbm_h
   test-dirent
+  test-langinfo
+  test-locale
+  test-locale_t
   test-posix-time
   test-pwd
+  test-search_h
+  test-sig2str
   test-signal
   test-stat
   )

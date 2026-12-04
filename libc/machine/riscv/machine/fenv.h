@@ -12,7 +12,7 @@
 #ifndef _MACHINE_FENV_H
 #define _MACHINE_FENV_H
 
-#include <stddef.h>
+#include <sys/_types.h>
 
 #if defined(__riscv_flen) || defined(__riscv_zfinx)
 
@@ -25,12 +25,12 @@
 
 /* compiler-rt has no exceptions in soft-float */
 
-#if __riscv_flen < 128
+#if !defined(__riscv_flen) || __riscv_flen < 128
 #define __LONG_DOUBLE_NOROUND
 #define __LONG_DOUBLE_NOEXCEPT
 #endif
 
-#if __riscv_flen < 64
+#if !defined(__riscv_flen) || __riscv_flen < 64
 #define __DOUBLE_NOROUND
 #define __DOUBLE_NOEXCEPT
 #endif
@@ -95,8 +95,8 @@
  * floating-point unit."
  */
 
-typedef size_t fenv_t;
-typedef size_t fexcept_t;
+typedef __picolibc_size_t fenv_t;
+typedef __picolibc_size_t fexcept_t;
 
 #if !defined(__declare_fenv_inline) && defined(__declare_extern_inline)
 #define __declare_fenv_inline(type) __declare_extern_inline(type)

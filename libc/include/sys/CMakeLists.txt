@@ -44,14 +44,17 @@ picolibc_headers(sys
   _exactint.h
   _fastint.h
   fcntl.h
+  _fcntl_flags.h
   features.h
   file.h
   iconvnls.h
   _initfini.h
   _intsup.h
+  ioctl.h
   _leastint.h
   _locale.h
   lock.h
+  mman.h
   param.h
   queue.h
   resource.h

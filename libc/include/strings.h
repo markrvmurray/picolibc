@@ -36,11 +36,8 @@
 #include <sys/_locale.h>
 #endif
 
-// As per the GCC source, _SIZE_T_DECLARD is FreeBSD 5
-// So: Also check for _SIZE_T
-#if !defined(_SIZE_T_DECLARED) && !defined(_SIZE_T)
-typedef __size_t size_t;
-#endif
+#define __need_size_t
+#include <stddef.h>
 
 #ifndef _SIZE_T_DECLARED
 #define _SIZE_T_DECLARED
@@ -64,7 +61,7 @@ void explicit_bzero(void *, size_t) __picolibc_export;
 #if __MISC_VISIBLE || __POSIX_VISIBLE < 200809 || __XSI_VISIBLE >= 700
 int ffs(int) __const __picolibc_export;
 #endif
-#if __BSD_VISIBLE || __POSIX_VISIBLE >= 202405
+#if __BSD_VISIBLE || __XSI_VISIBLE >= 800
 int ffsl(long) __const __picolibc_export;
 int ffsll(long long) __const __picolibc_export;
 #endif

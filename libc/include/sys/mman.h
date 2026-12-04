@@ -38,13 +38,12 @@ IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <sys/cdefs.h>
 #include <sys/_types.h>
+#define __need_size_t
+#include <stddef.h>
+/* For O_RDONLY, O_RDWR, O_CREAT, O_EXCL and O_TRUNC */
+#include <fcntl.h>
 
 _BEGIN_STD_C
-
-#ifndef _SIZE_T_DECLARED
-typedef __size_t size_t;
-#define _SIZE_T_DECLARED
-#endif
 
 #ifndef _OFF_T_DECLARED
 typedef __off_t off_t;
@@ -66,9 +65,7 @@ typedef __off_t off_t;
 #define MAP_PRIVATE   0x002 /* changes are private */
 #define MAP_FIXED     0x010 /* interpret addr exactly */
 #define MAP_ANONYMOUS 0x020 /* not backed by any file */
-#if __GNU_VISIBLE
-#define MAP_ANON MAP_ANONYMOUS
-#endif
+#define MAP_ANON      MAP_ANONYMOUS
 
 /*
  * Error return value from mmap().
@@ -131,17 +128,17 @@ typedef __off_t off_t;
 /*
  * Function declarations.
  */
-void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t offset);
-int   munmap(void *addr, size_t len);
-int   mprotect(void *addr, size_t len, int prot);
-int   msync(void *addr, size_t len, int flags);
-int   mlock(const void *addr, size_t len);
-int   munlock(const void *addr, size_t len);
-int   mlockall(int flags);
+void *mmap(void *__addr, size_t __len, int __prot, int __flags, int __fd, off_t __offset);
+int   munmap(void *__addr, size_t __len);
+int   mprotect(void *__addr, size_t __len, int __prot);
+int   msync(void *__addr, size_t __len, int __flags);
+int   mlock(const void *__addr, size_t __len);
+int   munlock(const void *__addr, size_t __len);
+int   mlockall(int __flags);
 int   munlockall(void);
-int   posix_madvise(void *addr, size_t len, int advice);
+int   posix_madvise(void *__addr, size_t __len, int __advice);
 #if __GNU_VISIBLE
-int madvise(void *addr, size_t len, int advice);
+int madvise(void *__addr, size_t __len, int __advice);
 #endif
 
 _END_STD_C

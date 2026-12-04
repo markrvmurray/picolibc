@@ -46,13 +46,12 @@ char      **__argv;
 extern char __tls_base[];
 void        _set_tls(void *tls);
 
-int         main(int argc, char **argv);
+/* Unix programs expect the environment as a third argument */
+int         main(int argc, char **argv, char **envp);
 
-__noreturn __disable_sanitizer void __used
-_start(void)
+static __noreturn __disable_sanitizer void __used
+_cstart(void *sp)
 {
-    void *sp;
-    __asm__("mov %0, sp" : "=r"(sp));
     int    argc = (*(int *)sp);
     char **argv = ((char **)sp) + 1;
     __argv = argv;
@@ -70,20 +69,29 @@ _start(void)
 
     int ret;
 
-    ret = main(argc, argv);
+    ret = main(argc, argv, environ);
     exit(ret);
+}
+
+__noreturn __naked __disable_sanitizer void __used
+_start(void)
+{
+    __asm__("mov r0, sp");
+
+    /* Branch to C code */
+    __asm__("b _cstart");
 }
 
 extern char __arm32_tls_tcb_offset;
 #define TP_OFFSET ((size_t)&__arm32_tls_tcb_offset)
 
-long syscall(long sys_call, ...);
+long _syscall(long sys_call, ...);
 
 void
 _set_tls(void *tls)
 {
     tls = (uint8_t *)tls - TP_OFFSET;
-    syscall(0xf0005, tls);
+    _syscall(0xf0005, tls);
 }
 
 #else
@@ -144,20 +152,10 @@ _start(void)
 #endif
     __asm__("msr CONTROL, %0" : : "r"(control));
 #endif
-#ifdef CRT0_LINUX
-    __start(0, NULL);
-#else
     __start();
-#endif
 }
 
 #else /*  __ARM_ARCH_PROFILE == 'M' */
-
-#ifdef CRT0_LINUX
-
-char **environ;
-
-#else
 
 #ifdef __PICOCRT_ENABLE_MMU
 
@@ -411,7 +409,6 @@ _start(void)
     __asm__("b _cstart");
 }
 
-#endif
 #endif
 
 #if defined(CRT0_SEMIHOST) && defined(__SEMIHOST)

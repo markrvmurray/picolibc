@@ -60,6 +60,10 @@
 #define _ASMNAME(cname)
 #endif
 
+#if __GNUC_PREREQ(4, 2) || defined(__clang__)
+#define __GNUCLIKE_PRAGMA_DIAGNOSTIC 1
+#endif
+
 #define __ptr_t         void *
 #define __long_double_t long double
 
@@ -188,6 +192,26 @@
 #define __section(x)
 #endif
 
+#ifdef _LIBC
+/*
+ * Don't warn about internal use of constructor and destructor
+ * priorities <= 100
+ */
+#ifdef __GNUCLIKE_PRAGMA_DIAGNOSTIC
+#pragma GCC diagnostic ignored "-Wpragmas"
+#pragma GCC diagnostic ignored "-Wunknown-warning-option"
+#pragma GCC diagnostic ignored "-Wprio-ctor-dtor"
+#endif
+#endif
+
+#ifdef __AVR__
+#define __constructor(__p) __attribute__((__constructor__))
+#define __destructor(__p)  __attribute__((__destructor__))
+#else
+#define __constructor(__p) __attribute__((__constructor__(__p)))
+#define __destructor(__p)  __attribute__((__destructor__(__p)))
+#endif
+
 #if __has_attribute(__naked__)
 #define __naked __attribute__((__naked__))
 #else
@@ -265,7 +289,7 @@
 #endif
 
 /* For interfaces that C23 deprecates but earlier versions of C don't */
-#if (__STDC_VERSION__ - 0) > 201710L
+#if (defined(__STDC_VERSION__) && __STDC_VERSION__ > 201710L)
 #define __deprecated_c23 __deprecated
 #else
 #define __deprecated_c23
@@ -289,7 +313,8 @@
 #define __malloc_like_with_free(free, free_arg)
 #endif
 
-#define __malloc_like __malloc_like_with_free(free, 1)
+/* __builtin_free, so that headers needn't declare free */
+#define __malloc_like __malloc_like_with_free(__builtin_free, 1)
 
 #if __has_attribute(always_inline) && __has_attribute(gnu_inline)
 /*
@@ -426,31 +451,31 @@
  * Provide some optimizing builtins; these don't affect the sematics
  * of the generated code, they just guide optimization.
  */
-#if !__HAVE_BUILTIN_EXPECT
+#ifndef __HAVE_BUILTIN_EXPECT
 #define __builtin_expect(cond, exp) (cond)
 #endif
 
-#if !__HAVE_BUILTIN_UNREACHABLE
+#ifndef __HAVE_BUILTIN_UNREACHABLE
 #define __builtin_unreachable()
 #endif
 
 /* Alignment builtins for better type checking and improved code generation. */
 /* Provide fallback versions for other compilers (GCC/Clang < 10): */
 
-#if __HAVE_BUILTIN_ALIGN_UP
+#ifdef __HAVE_BUILTIN_ALIGN_UP
 #define __align_up(x, y) __builtin_align_up(x, y)
 #else
 #define __align_up(x, align)                                                 \
     ((__typeof__(x))(((__uintptr_t)(x) + ((align) - 1)) & (~((align) - 1))))
 #endif
 
-#if __HAVE_BUILTIN_ALIGN_DOWN
+#ifdef __HAVE_BUILTIN_ALIGN_DOWN
 #define __align_down(x, y) __builtin_align_down(x, y)
 #else
 #define __align_down(x, align) ((__typeof__(x))((x) & (~((align) - 1))))
 #endif
 
-#if __HAVE_BUILTIN_IS_ALIGNED
+#ifdef __HAVE_BUILTIN_IS_ALIGNED
 #define __is_aligned(x, y) __builtin_is_aligned(x, y)
 #else
 #define __is_aligned(x, align) (((__uintptr_t)x & ((align) - 1)) == 0)
@@ -496,10 +521,6 @@
 #else
 #define _BEGIN_STD_C
 #define _END_STD_C
-#endif
-
-#if __GNUC_PREREQ(4, 2) || defined(__clang__)
-#define __GNUCLIKE_PRAGMA_DIAGNOSTIC 1
 #endif
 
 #if defined(__cplusplus)
@@ -730,7 +751,8 @@
 /*
  * fall-through case statement annotations
  */
-#if __cplusplus >= 201703L || __STDC_VERSION__ > 201710L
+#if (defined(__cplusplus) && __cplusplus >= 201703L)             \
+    || (defined(__STDC_VERSION__) && __STDC_VERSION__ > 201710L)
 /* Standard C++17/C23 attribute */
 #define __fallthrough [[fallthrough]]
 #elif __has_attribute(__fallthrough__)

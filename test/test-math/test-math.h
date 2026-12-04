@@ -47,6 +47,7 @@
 #include <string.h>
 #include <assert.h>
 #include <fenv.h>
+#include "../test-denorm.h"
 
 #if ((__GNUC__ == 4 && __GNUC_MINOR__ >= 2) || __GNUC__ > 4)
 #pragma GCC diagnostic ignored "-Wpragmas"
@@ -104,12 +105,15 @@ static inline unsigned long math_bits64_lo(double v)
 #endif
 #endif
 
-#ifdef __RX__
-#define SKIP_DENORM
-#endif
-
 #ifdef _RX_PID
-#define TEST_CONST
+/*
+ * Code built with -mpid loads read-only values, such as stdout, using
+ * a 16-bit offset from __pid_base. Gcc moves data that are never
+ * written to .rodata even without const. Big ones push things like
+ * stdout out of reach. Stop that with __used, which keeps the tables
+ * in .data.
+ */
+#define TEST_CONST __used
 #else
 #define TEST_CONST const
 #endif
@@ -125,16 +129,14 @@ static inline unsigned long math_bits64_lo(double v)
         __typeof(x) __tmp__ = (x);        \
         __tmp__ < 0 ? -__tmp__ : __tmp__; \
     })
-#ifdef SKIP_DENORM
-#define SKIP_DENORM32(x)  (MY_ABS(x) < MIN_BINARY32)
-#define SKIP_DENORM64(x)  (MY_ABS(x) < MIN_BINARY64)
-#define SKIP_DENORM80(x)  (MY_ABS(x) < MIN_BINARY80)
-#define SKIP_DENORM128(x) (MY_ABS(x) < MIN_BINARY128)
-#else
-#define SKIP_DENORM32(x)  0
-#define SKIP_DENORM64(x)  0
-#define SKIP_DENORM80(x)  0
-#define SKIP_DENORM128(x) 0
+#define SKIP_DENORM32(x)  skip_denorm(x)
+#define SKIP_DENORM64(x)  skip_denorm(x)
+#define SKIP_DENORM80(x)  skip_denorm(x)
+#define SKIP_DENORM128(x) skip_denorm(x)
+
+/* Skip vectors by their expected result (test-real-real.h and test-real-real-real.h only) */
+#ifndef SKIP_WANT
+#define SKIP_WANT(y) 0
 #endif
 
 #define SKIP_CDENORM32(z)  (SKIP_DENORM32(creal32(z)) || SKIP_DENORM32(cimag32(z)))
@@ -158,6 +160,17 @@ typedef const struct {
 static TEST_CONST math_ulps_t math_ulps[];
 
 ulp_t                         max_ulp;
+
+/*
+ * Without subnormals, a subnormal result comes back as a zero of
+ * either sign. Check want's bits, as comparisons may or may not treat
+ * it as zero.
+ */
+#define FLUSHED_RESULT(got, want) ((got) == 0 && !has_denorm(want) && is_subnormal(want))
+
+#define CFLUSHED_RESULT(got, want, re, im)                          \
+    ((re(got) == re(want) || FLUSHED_RESULT(re(got), re(want)))     \
+     && (im(got) == im(want) || FLUSHED_RESULT(im(got), im(want))))
 
 #include "test-ulp.h"
 
@@ -238,6 +251,8 @@ typedef struct {
 static inline ulp_t
 ulp32_r(const binary32 *ab, const binary32 *bb)
 {
+    if (FLUSHED_RESULT(*ab, *bb))
+        return 0;
     if (memcmp(ab, bb, sizeof(binary32)) == 0)
         return 0;
     if (isnan(*ab) || isnan(*bb)) {
@@ -255,6 +270,8 @@ ulp32_r(const binary32 *ab, const binary32 *bb)
 static inline ulp_t
 ulp32(binary32 ab, binary32 bb)
 {
+    if (FLUSHED_RESULT(ab, bb))
+        return 0;
 #ifdef ULP_BITWISE
     if (memcmp(&ab, &bb, sizeof(ab)) == 0)
         return 0;
@@ -305,7 +322,7 @@ ulp32(binary32 ab, binary32 bb)
 static inline ulp_t
 culp32(cbinary32 a, cbinary32 b)
 {
-    if (a == b)
+    if (a == b || CFLUSHED_RESULT(a, b, creal32, cimag32))
         return 0;
     volatile binary32 a_r = cabs32(a);
     volatile binary32 d_r = cabs32(a - b);
@@ -377,6 +394,8 @@ typedef struct {
 static inline ulp_t
 ulp64_r(const binary64 *ab, const binary64 *bb)
 {
+    if (FLUSHED_RESULT(*ab, *bb))
+        return 0;
     if (memcmp(ab, bb, sizeof(binary64)) == 0)
         return 0;
     if (isnan(*ab) || isnan(*bb)) {
@@ -394,6 +413,8 @@ ulp64_r(const binary64 *ab, const binary64 *bb)
 static inline ulp_t
 ulp64(binary64 ab, binary64 bb)
 {
+    if (FLUSHED_RESULT(ab, bb))
+        return 0;
 #ifdef ULP_BITWISE
     if (memcmp(&ab, &bb, sizeof(ab)) == 0)
         return 0;
@@ -447,7 +468,7 @@ ulp64(binary64 ab, binary64 bb)
 static inline ulp_t
 culp64(cbinary64 a, cbinary64 b)
 {
-    if (a == b)
+    if (a == b || CFLUSHED_RESULT(a, b, creal64, cimag64))
         return 0;
     volatile binary64 a_r = cabs64(a);
     volatile binary64 d_r = cabs64(a - b);
@@ -562,6 +583,8 @@ typedef union {
 static inline ulp_t
 ulp80(binary80 ab, binary80 bb)
 {
+    if (FLUSHED_RESULT(ab, bb))
+        return 0;
 #ifdef ULP_BITWISE
     ieee_extended_shape_type au, bu;
     au.value = ab;
@@ -607,7 +630,7 @@ ulp80(binary80 ab, binary80 bb)
 static inline ulp_t
 culp80(cbinary80 a, cbinary80 b)
 {
-    if (a == b)
+    if (a == b || CFLUSHED_RESULT(a, b, creal80, cimag80))
         return 0;
     volatile binary80 a_r = cabs80(a);
     volatile binary80 d_r = cabs80(a - b);
@@ -650,6 +673,8 @@ typedef struct {
 static inline ulp_t
 ulp128(binary128 ab, binary128 bb)
 {
+    if (FLUSHED_RESULT(ab, bb))
+        return 0;
 #ifdef ULP_BITWISE
     if (memcmp(&ab, &bb, sizeof(ab)) == 0)
         return 0;
@@ -686,7 +711,7 @@ ulp128(binary128 ab, binary128 bb)
 static inline ulp_t
 culp128(cbinary128 a, cbinary128 b)
 {
-    if (a == b)
+    if (a == b || CFLUSHED_RESULT(a, b, creal128, cimag128))
         return 0;
     volatile binary128 a_r = cabs128(a);
     volatile binary128 d_r = cabs128(a - b);
@@ -830,9 +855,12 @@ fix_quo(int q)
 }
 
 #ifdef __RX__
+/* RX makes no NaN: x infinite or y zero gives one, y infinite gives quo 0 */
 #define SKIP_NAN(x, y)        \
-    if (isinf(x) || isinf(y)) \
-        return QUO_MASK + 1;
+    if (isinf(x) || (y) == 0) \
+        return QUO_MASK + 1;  \
+    if (isinf(y))             \
+        return 0;
 #else
 #define SKIP_NAN(x, y)
 #endif

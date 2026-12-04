@@ -33,28 +33,36 @@
  * OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-        .syntax unified
-        .section .text.syscall
-        .align 4
-        .p2align 4,,15
-        .globl syscall
-        .type syscall,%function
-#ifdef __thumb__
-	.thumb
-#endif
-syscall:
-	mov	ip, sp
-	push	{r4, r5, r6, r7}
-	mov	r7, r0
-	mov	r0, r1
-	mov	r1, r2
-	mov	r2, r3
-	ldmfd	ip, {r3, r4, r5, r6}
-	swi	0x0
-	pop	{r4, r5, r6, r7}
-	cmn	r0, #4096
-	it	cc
-        bxcc    lr
-	b	_syscall_error
+#include <wchar.h>
+#include <wctype.h>
+#include <stdint.h>
+#include <stdio.h>
 
-        .size syscall, . - syscall
+/*
+ * wchar.h and wctype.h declare wint_t even when <stddef.h> doesn't
+ * provide it on request (__need_wint_t)
+ */
+
+#if defined(__PICOLIBC__) && !defined(TEST_STDDEF_WRAPPER)
+#error "test stddef.h wrapper not used"
+#endif
+
+int
+main(void)
+{
+    wint_t    c = WEOF;
+    mbstate_t state = { 0 };
+
+    if (c != WEOF || !mbsinit(&state) || towupper(L'a') != L'A') {
+        printf("wint_t\n");
+        return 1;
+    }
+    /* WINT_MIN and WINT_MAX are wint_t's own limits, signed or not */
+    if ((wint_t)-1 < 0 ? (WINT_MIN >= 0 || WINT_MAX != (wint_t)((~0U) >> 1))
+                       : (WINT_MIN != 0 || WINT_MAX != (wint_t)-1)) {
+        printf("WINT_MIN %lld WINT_MAX %lld\n", (long long)WINT_MIN, (long long)WINT_MAX);
+        return 1;
+    }
+    printf("success\n");
+    return 0;
+}

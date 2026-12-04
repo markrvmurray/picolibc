@@ -153,6 +153,7 @@ set(tests_complex_exp
 
 set(tests_complex_other
   test-csqrt
+  test-csqrt-special
   test-complex-funcs
   test-tgmath
 )
@@ -160,10 +161,12 @@ set(tests_complex_other
 set(tests_other
   test-add
   test-fenv
+  test-fenv-names
   test-fma
   test-fp-fast-fma
   test-long-double
   test-math-errhandling
+  test-math_h
   test-math-funcs
   test-narrow-fenv
   )

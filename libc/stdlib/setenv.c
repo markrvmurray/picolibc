@@ -29,29 +29,29 @@
 /*
  * setenv --
  *	Set the value of the environmental variable "name" to be
- *	"value".  If rewrite is set, replace any current value.
+ *	"value".  If overwrite is set, replace any current value.
  */
 
 extern char **environ;
-static bool   setenv_alloced; /* if allocated space before */
+static char **setenv_environ; /* the array setenv allocated, if any */
 
+/*
+ * Put entry, "name=value" with a name l_name bytes long, into the
+ * environment.
+ *
+ * Return:
+ *   > 0 → entry already in environ and overwrite is not set.
+ *   = 0 → entry added
+ *   < 0 → error (allocation failure)
+ */
 int
-setenv(const char *name, const char *value, int rewrite)
+__setenv(char *entry, size_t l_name, int overwrite)
 {
     size_t   offset;
     char    *cur_entry;
     char   **new_environ;
-    char    *new_entry;
+    char   **free_environ = NULL;
     uint32_t old_sequence;
-    size_t   l_value, l_name;
-
-    /* Name cannot be NULL, empty, or contain an equal sign.  */
-    if (name == NULL || name[0] == '\0' || strchr(name, '=')) {
-        errno = EINVAL;
-        return -1;
-    }
-
-    l_value = strlen(value);
 
     /*
      * Loop until we manage to perform all operations without being
@@ -60,29 +60,24 @@ setenv(const char *name, const char *value, int rewrite)
     for (;;) {
 
         new_environ = NULL;
-        new_entry = NULL;
 
         __LIBC_LOCK();
 
         /* Record current sequence value */
         old_sequence = __environ_sequence;
 
-        if ((cur_entry = __findenv(name, &offset))) { /* find if already exists */
-            if (!rewrite) {
+        if ((cur_entry = __findenv_n(entry, l_name, &offset))) { /* find if already exists */
+            if (!overwrite) {
                 __LIBC_UNLOCK();
-                return 0;
-            }
-            if (strlen(cur_entry) >= l_value) { /* old larger; copy over */
-                strcpy(cur_entry, value);
-                __LIBC_UNLOCK();
-                return 0;
+                return 1;
             }
         } else { /* create new slot */
             size_t n_environ = 0;
             char **env;
 
-            for (env = environ; *env; ++env)
-                n_environ++;
+            if (environ)
+                for (env = environ; *env; ++env)
+                    n_environ++;
 
             __LIBC_UNLOCK();
 
@@ -94,50 +89,77 @@ setenv(const char *name, const char *value, int rewrite)
             if (__environ_sequence != old_sequence)
                 goto retry;
 
-            memcpy(new_environ, environ, n_environ * sizeof(char *));
+            if (n_environ)
+                memcpy(new_environ, environ, n_environ * sizeof(char *));
             new_environ[n_environ + 1] = NULL;
             offset = n_environ;
         }
 
-        __LIBC_UNLOCK();
-
-        l_name = strlen(name);
-
-        new_entry = malloc(l_name + 1 + l_value + 1);
-
-        if (!new_entry) {
-            free(new_environ);
-            return -1;
-        }
-
-        char *eq = stpcpy(new_entry, name);
-        *eq++ = '=';
-        strcpy(eq, value);
-
-        __LIBC_LOCK();
-
-        if (__environ_sequence == old_sequence)
-            break;
+        break;
 
     retry:
         __LIBC_UNLOCK();
         free(new_environ);
-        free(new_entry);
     }
 
     /* note change in environment */
     __environ_sequence++;
 
     if (new_environ) {
-        if (setenv_alloced)
-            free(environ);
-        environ = new_environ;
-        setenv_alloced = true;
+        /* Free any previous environ we allocated */
+        free_environ = setenv_environ;
+        environ = setenv_environ = new_environ;
     }
 
-    environ[offset] = new_entry;
+    environ[offset] = entry;
 
     __LIBC_UNLOCK();
 
+    free(free_environ);
+
     return 0;
+}
+
+int
+setenv(const char *name, const char *value, int overwrite)
+{
+    size_t offset;
+    char  *new_entry;
+    size_t l_value, l_name;
+    int    ret;
+
+    /* Name cannot be NULL, empty, or contain an equal sign.  */
+    if (name == NULL || name[0] == '\0' || strchr(name, '=')) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    /* Check for an existing entry to avoid allocation */
+    if (!overwrite) {
+        char *cur_entry;
+
+        __LIBC_LOCK();
+        cur_entry = __findenv(name, &offset);
+        __LIBC_UNLOCK();
+        if (cur_entry)
+            return 0;
+    }
+
+    l_name = strlen(name);
+    l_value = strlen(value);
+
+    new_entry = malloc(l_name + 1 + l_value + 1);
+
+    if (!new_entry)
+        return -1;
+
+    char *eq = stpcpy(new_entry, name);
+    *eq++ = '=';
+    strcpy(eq, value);
+
+    /* Free the entry if it didn't go in */
+    ret = __setenv(new_entry, l_name, overwrite);
+    if (ret != 0)
+        free(new_entry);
+    return ret < 0 ? -1 : 0;
 }

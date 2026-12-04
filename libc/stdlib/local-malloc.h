@@ -77,7 +77,7 @@
 static inline unsigned int
 up_pot(size_t x)
 {
-#if __HAVE_BUILTIN_CONSTANT_P
+#ifdef __HAVE_BUILTIN_CONSTANT_P
     if (__builtin_constant_p(x))
         return UP_POT(x);
 #endif
@@ -270,6 +270,9 @@ extern chunk_t *__malloc_bucket_list[NUM_BUCKET_POT];
 #endif
 
 bool __malloc_grow_chunk(chunk_t *c, size_t new_size);
+
+/* Add a free chunk to the free lists; the caller holds the malloc lock */
+void __malloc_insert_free(chunk_t *c);
 
 /* Work around compiler optimizing away stores to 'size' field before
  * call to free.

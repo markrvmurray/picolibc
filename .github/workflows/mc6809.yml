@@ -28,7 +28,7 @@ on:
   workflow_dispatch:
     inputs:
       toolchain-tag:
-        description: llvm-mc6809 release tag to build with (default, the latest release)
+        description: llvm-mc6809 release tag to build with (default, DEFAULT_TOOLCHAIN_TAG below)
         required: false
         default: ''
       levels:
@@ -57,6 +57,13 @@ jobs:
     timeout-minutes: 90
     env:
       LLVM_MC6809_REPO: markrvmurray/llvm-mc6809
+
+      # The toolchain, by name, as everything else here is pinned.  Not "the
+      # latest release": 1.1.0 is that, and it has bugs that tests on this
+      # branch were written to catch, so they fail with it as they should.
+      # A snapshot of the compiler's branch carries the fixes.  Move this
+      # when a newer snapshot or release is wanted.
+      DEFAULT_TOOLCHAIN_TAG: SNAPSHOT-20261204
 
       # Pinned to a commit, never to a branch, and to the same one as
       # llvm-mc6809's own CI: the simulator a release was checked on.  Move
@@ -87,10 +94,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TOOLCHAIN_TAG: ${{ inputs.toolchain-tag }}
         run: |
-          tag=$TOOLCHAIN_TAG
-          if [ -z "$tag" ]; then
-            tag=$(gh release view -R "$LLVM_MC6809_REPO" --json tagName --jq .tagName)
-          fi
+          tag=${TOOLCHAIN_TAG:-$DEFAULT_TOOLCHAIN_TAG}
           echo "llvm-mc6809 release: $tag"
           mkdir -p "$RUNNER_TEMP/dl" "$RUNNER_TEMP/toolchain"
           gh release download "$tag" -R "$LLVM_MC6809_REPO" \

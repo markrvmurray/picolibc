@@ -197,8 +197,8 @@ PICOLIBC_BUILDDIR=$PWD/builddir-mc6809-O1 \
 `mc6809-port`.  It is the quick check; the full bench above stays the gate
 for a release.
 
-It does not build a compiler.  It downloads the latest llvm-mc6809 release
-bundle, builds `usim09batch` from a pinned usim commit, and runs the bench
+It does not build a compiler.  It downloads an llvm-mc6809 release bundle,
+named in the workflow (`DEFAULT_TOOLCHAIN_TAG`, a snapshot at present), builds `usim09batch` from a pinned usim commit, and runs the bench
 against the bundle with a scratch ledger:
 
 ```sh
@@ -211,15 +211,16 @@ reproduce a CI failure.  The bench's exit status is the job's.
 
 What it leaves out:
 
-- the long-running tests (`--fast`) and the other 27 levels;
+- the long-running tests (`--fast`) and the other 30 levels;
 - the lit gate, which an installed toolchain has no tests for;
 - OS-9.  The OS-9 library needs a runtime with the shared native calls
   (see [Shared OS-9 calls](#shared-os-9-calls)), and no published bundle
   has one yet.
 
-A change that needs a compiler newer than the latest release fails here
-until that compiler is released.  The workflow can be run by hand against
-another release tag, and the bench run locally against a build tree.
+A change that needs a newer compiler than the named one fails here until
+a release or snapshot with it is published and the name is moved.  The
+workflow can be run by hand against another tag, and the bench run locally
+against a build tree.
 
 ## ⚠️ The one mandatory gotcha — refresh after a compiler rebuild
 

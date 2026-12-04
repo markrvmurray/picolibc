@@ -217,6 +217,11 @@ FAKE_FS_TESTS = {
     # upstream posix-io tests; it runs and passes on OS-9, which has a
     # real file system.
     "test-atexit-max",
+    # test-fputc opens a file for writing, then again for reading to check
+    # that fputc on a stream that cannot be written fails and sets the
+    # stream's error flag. It stops at the first fopen here. It arrived
+    # with upstream's fputc fix, and passes on OS-9.
+    "test-fputc",
 }
 
 # Tests that don't exercise picolibc's FP code paths AND don't even use

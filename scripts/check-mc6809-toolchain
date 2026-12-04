@@ -652,7 +652,7 @@ corpus_skips() {
 
 # A handful of the suite's programs are not plain programs: they want a
 # particular start-up, or a sanitizer, or they are meant to fail.  meson knows
-# this from test/meson.build; here it is four lines, each saying why.  If one
+# this from test/meson.build; here it is a few lines, each saying why.  If one
 # goes stale the corpus reports a failure, which is the right way round.
 corpus_flags() {
   case "$1" in
@@ -665,6 +665,8 @@ corpus_flags() {
     test-ubsan)        echo SKIP ;;
     # Two sources, as meson builds it.
     test-ilp32)        echo "$CORPUS/test-ilp32-sub.c" ;;
+    # A <stddef.h> of the test's own, which ignores __need_wint_t.
+    test-wint_t)       echo "-I$CORPUS/stddef-wrapper" ;;
     *)                 echo "" ;;
   esac
 }
@@ -703,7 +705,10 @@ nothing; without it the run would report failures that are not failures"; \
     crt0=-mcrt0=semihost
     case "$extra" in *-mcrt0=*) crt0= ;; esac
     # shellcheck disable=SC2086
-    if ! "$CLANG" --target=mc6809-unknown-unknown $crt0 $extra -Os \
+    # C18, not the compiler's GNU default, as meson builds the suite: the
+    # tests that check what a strict ISO mode leaves out of a header
+    # (test-setjmp-iso, test-visibility-iso) are only right in one.
+    if ! "$CLANG" --target=mc6809-unknown-unknown -std=c18 $crt0 $extra -Os \
           -I"$CORPUS" "$src" -o "$work/c.bin" > "$work/c.build" 2>&1; then
       if grep -q "undefined symbol" "$work/c.build" \
          && ! grep -qi "no such file\|cannot find\|not found\|unable to" \

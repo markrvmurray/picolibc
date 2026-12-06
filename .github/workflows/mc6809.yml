@@ -69,7 +69,7 @@ jobs:
       # llvm-mc6809's own CI: the simulator a release was checked on.  Move
       # the two together.
       USIM_REPO: markrvmurray/usim
-      USIM_SHA: 2fbbd332f6c22c716d34ec4714d1d37e2f934597
+      USIM_SHA: bddad5b48da1cb870a798bfc8bb23670e000f693
 
       # Plain 6809 with no optimisation and with -Os, LTO with floating
       # point, and the HD6309.

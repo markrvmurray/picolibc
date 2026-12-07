@@ -36,28 +36,21 @@
 #include "os9-private.h"
 #include <unistd.h>
 
-/* The heap the start-up code claimed (libclang_rt.os9's crt1: the pages the
- * kernel granted above the stack, or the linker script's static pool), a
- * bump allocator over [__os9_heap_cur, __os9_heap_end).  __os9_grow() is
- * the runtime's hook for asking the kernel for more (F$Mem); today it only
- * says no. */
-extern int __os9_grow(unsigned bytes);
+/* The heap belongs to the start-up code (libclang_rt.os9's crt1), which
+ * knows where it is: the static pool in the data area, then the pages it
+ * asks the kernel (F$Mem) for past the far end.  What it returns adjoins
+ * the previous return except when it moves between the two, which malloc
+ * takes as a block of its own.  The heap is never given back. */
+extern void *__os9_sbrk(unsigned incr);
 
 void *
 sbrk(ptrdiff_t incr)
 {
-    char *cur = __os9_heap_cur;
-    if (incr < 0) {
+    void *p;
+
+    if (incr < 0 || (p = __os9_sbrk((unsigned)incr)) == (void *)-1) {
         errno = ENOMEM;
         return (void *)-1;
     }
-    if ((size_t)(__os9_heap_end - cur) < (size_t)incr) {
-        if (__os9_grow((unsigned)incr) != 0 ||
-            (size_t)(__os9_heap_end - cur) < (size_t)incr) {
-            errno = ENOMEM;
-            return (void *)-1;
-        }
-    }
-    __os9_heap_cur = cur + incr;
-    return cur;
+    return p;
 }

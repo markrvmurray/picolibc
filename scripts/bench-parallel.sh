@@ -67,12 +67,15 @@
 #
 # Exit status: 1 if a gate failed, and the last line says which: a level that
 # did not build or hit the verifier, a lit run that did not pass or did not
-# run, a test that did not pass, a tally harness that failed, or a level with
-# no OK results or a collapsed OK count.  Otherwise 0.
+# run, a test that did not pass, a test that passed in the level's previous
+# run and is now too big or was not run, a tally harness that failed, or a
+# level with no OK results or a collapsed OK count.  Otherwise 0.
 #
-# A test that did not pass is FAIL, TIMEOUT, ERROR or UNEXPECTEDPASS.
-# EXPECTEDFAIL and SKIP pass, and so do BUILDFAIL, TOOBIG and OSLIMIT: those
-# never ran, and are gated by the build and OK-count checks instead.
+# A test that did not pass is FAIL, TIMEOUT, ERROR, UNEXPECTEDPASS or
+# BUILDFAIL: every test a level is given must build, unless what stops it
+# is that the program does not fit in 64K.  That is TOOBIG, and it passes,
+# as do EXPECTEDFAIL, SKIP and OSLIMIT -- but not for a test that passed the
+# time before: a program that has grown out of the machine is named.
 
 set -u
 bench_failed=0
@@ -1103,6 +1106,7 @@ agg AS (
          SUM(status='FAIL')         AS fail,
          SUM(status='TIMEOUT')      AS tout,
          SUM(status='BUILDFAIL')    AS bfail,
+         SUM(status='TOOBIG')       AS tbig,
          COUNT(*)                   AS total,
          COALESCE(SUM(cycles), 0)   AS cyc
     FROM results
@@ -1115,6 +1119,7 @@ SELECT curr_r.opt_level,
        cc.fail,  (cc.fail  - COALESCE(pc.fail,  cc.fail)),
        cc.tout,  (cc.tout  - COALESCE(pc.tout,  cc.tout)),
        cc.bfail, (cc.bfail - COALESCE(pc.bfail, cc.bfail)),
+       cc.tbig,  (cc.tbig  - COALESCE(pc.tbig,  cc.tbig)),
        cc.total, (cc.total - COALESCE(pc.total, cc.total)),
        cc.cyc,   (cc.cyc   - COALESCE(pc.cyc,   cc.cyc)),
        CASE WHEN prev_r.run_id IS NULL THEN 'first' ELSE 'delta' END
@@ -1138,8 +1143,8 @@ function metric(name, val, d) {
 }
 {
   lvl=$1; ok=$2; d_ok=$3; xf=$4; d_xf=$5; sk=$6; d_sk=$7;
-  fl=$8; d_fl=$9; to=$10; d_to=$11; bf=$12; d_bf=$13;
-  tot=$14; d_tot=$15; cyc=$16; d_cyc=$17; tag=$18;
+  fl=$8; d_fl=$9; to=$10; d_to=$11; bf=$12; d_bf=$13; tb=$14; d_tb=$15;
+  tot=$16; d_tot=$17; cyc=$18; d_cyc=$19; tag=$20;
 
   parts="";
   for (i in arr) delete arr[i];
@@ -1149,7 +1154,8 @@ function metric(name, val, d) {
   arr[4]=metric("FAIL",  fl, d_fl);
   arr[5]=metric("TOUT",  to, d_to);
   arr[6]=metric("BFAIL", bf, d_bf);
-  for (i=1; i<=6; i++) if (arr[i] != "") parts = parts (parts != "" ? "  " : "") arr[i];
+  arr[7]=metric("TOOBIG", tb, d_tb);
+  for (i=1; i<=7; i++) if (arr[i] != "") parts = parts (parts != "" ? "  " : "") arr[i];
   printf("  [%-23s] %s  TOTAL=%d%s\n", lvl, parts, tot,
          (d_tot != 0 ? "  " dpart(d_tot) : ""));
   if (tag == "delta") {
@@ -1208,6 +1214,7 @@ SELECT opt_level,
        SUM(CASE WHEN status='FAIL'         THEN 1 ELSE 0 END) AS fail,
        SUM(CASE WHEN status='TIMEOUT'      THEN 1 ELSE 0 END) AS tout,
        SUM(CASE WHEN status='BUILDFAIL'    THEN 1 ELSE 0 END) AS bfail,
+       SUM(CASE WHEN status='TOOBIG'       THEN 1 ELSE 0 END) AS toobig,
        SUM(cycles)                                            AS total_cycles
   FROM results
  WHERE opt_level IN ($this_run_levels)
@@ -1224,12 +1231,17 @@ SQL
 # also failed last time: comparing with the previous run would let a failure
 # through for as long as it stays broken.  This also applies under --tests,
 # which is what a quick check of one test is asking.
+#
+# A test that did not build is one of them.  The harness has already set
+# aside the programs that are too big for the machine (TOOBIG); what is left
+# as BUILDFAIL is a compiler that failed, a function the library should have
+# and has not, or a test offered to a configuration that cannot link it.
 if [ $skip_tally -eq 0 ]; then
   if ! not_passed=$(sqlite_bench -separator $'\t' "
       SELECT r.opt_level, res.status, COUNT(*), GROUP_CONCAT(res.test_name, ' ')
         FROM results res JOIN runs r USING (run_id)
        WHERE res.run_id > ${tally_after_run_id:-0}
-         AND res.status IN ('FAIL', 'TIMEOUT', 'ERROR', 'UNEXPECTEDPASS')
+         AND res.status IN ('FAIL', 'TIMEOUT', 'ERROR', 'UNEXPECTEDPASS', 'BUILDFAIL')
        GROUP BY r.opt_level, res.status
        ORDER BY r.opt_level, res.status;"); then
     _gate_fail "could not read this tally's results from the ledger"
@@ -1239,6 +1251,40 @@ if [ $skip_tally -eq 0 ]; then
     echo "==[ $(ts) FAIL: $np_level: $np_count $np_status: $np_tests ]==" | tee -a "$LOG"
     _gate_fail "$np_level had $np_count $np_status"
   done <<<"$not_passed"
+fi
+
+# A test that passed in the level's previous run and now is too big, or was
+# not run at all, by name.  Too big is no failure in itself, and a count of
+# them says nothing when one test stops fitting as another starts; but a
+# program that ran yesterday and does not fit today has grown, and a test
+# that is no longer offered is one fewer thing checked.  It is reported
+# once: the next run has nothing to compare it with.
+# Skipped when the run leaves tests out on purpose (--tests, --fast).
+if [ $skip_tally -eq 0 ] && [ -z "$tests_filter" ] && [ $slow -eq 1 ]; then
+  for lvl in "${LEVEL_LIST[@]}"; do
+    rec="$(level_recorded_as "$lvl")"
+    if ! lost=$(sqlite_bench -separator $'\t' "
+        WITH r AS (SELECT run_id, ROW_NUMBER() OVER (ORDER BY run_id DESC) rn
+                     FROM runs WHERE opt_level='$rec')
+        SELECT CASE WHEN c.status IS NULL THEN 'not run' ELSE 'too big' END,
+               COUNT(*), GROUP_CONCAT(p.test_name, ' ')
+          FROM results p
+          LEFT JOIN results c
+                 ON c.run_id = (SELECT run_id FROM r WHERE rn=1)
+                AND c.test_name = p.test_name
+         WHERE p.run_id = (SELECT run_id FROM r WHERE rn=2)
+           AND (SELECT run_id FROM r WHERE rn=1) > ${tally_after_run_id:-0}
+           AND p.status IN ('OK', 'EXPECTEDFAIL')
+           AND (c.status IS NULL OR c.status = 'TOOBIG')
+         GROUP BY 1 ORDER BY 1;"); then
+      _gate_fail "could not compare $rec with its previous run"
+    fi
+    while IFS=$'\t' read -r lost_how lost_count lost_tests; do
+      [ -n "$lost_how" ] || continue
+      echo "==[ $(ts) FAIL: $rec: $lost_count passed in the previous run and now $lost_how: $lost_tests ]==" | tee -a "$LOG"
+      _gate_fail "$rec: $lost_count that passed now $lost_how"
+    done <<<"$lost"
+  done
 fi
 
 # Surface the failed gates in the exit status so CI / wrappers see the

@@ -277,8 +277,18 @@ SELECT r.opt_level, res.status, COUNT(*)
 ```
 
 Result statuses: `OK`, `EXPECTEDFAIL`, `SKIP`, `UNSUPPORTED`, `FAIL`,
-`TIMEOUT`, `BUILDFAIL` (a test that fails to build, often the libm-size
-class at `-fp`).
+`TIMEOUT`, `ERROR`, `UNEXPECTEDPASS`, `OSLIMIT`, and two for a test with no
+program to run:
+
+- `TOOBIG` — the program does not fit in 64K: a link that overflows a memory
+  region or an OS-9 module, or one object the compiler or assembler cannot
+  lay out.  Most of the math tests at the `-fp` levels.  It passes the bench,
+  unless the test passed in the level's previous run.
+- `BUILDFAIL` — it did not build for any other reason: the compiler failed,
+  or the test calls a function the library does not have.  It fails the
+  bench, and the harness prints the error behind it.  A test is offered only
+  where the configuration builds the functions it calls (the conditions are
+  in the `test/` build files), so there should be none.
 
 ## OS-9 / NitrOS-9 (`mc6809-unknown-os9`)
 

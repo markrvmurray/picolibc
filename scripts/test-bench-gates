@@ -266,7 +266,9 @@ tally_case() { # NAME STATUSES WANTED_RC [TEXT] [BENCH_ARGS...]
 
 tally_case "all OK"                       ""                0
 tally_case "EXPECTEDFAIL passes"          "EXPECTEDFAIL"    0
-tally_case "what never ran is not gated here" "SKIP BUILDFAIL TOOBIG OSLIMIT" 0
+tally_case "skipped, too big and an OS limit pass" "SKIP TOOBIG OSLIMIT" 0
+tally_case "one BUILDFAIL"                "BUILDFAIL"       1 "GATE FAILED: gate-test had 1 BUILDFAIL"
+tally_case "the test that did not build is named" "BUILDFAIL" 1 "gate-test: 1 BUILDFAIL: test2"
 tally_case "one FAIL"                     "FAIL"            1 "GATE FAILED: gate-test had 1 FAIL"
 tally_case "the failed test is named"     "FAIL"            1 "gate-test: 1 FAIL: test2"
 tally_case "one TIMEOUT"                  "TIMEOUT"         1 "gate-test had 1 TIMEOUT"
@@ -279,6 +281,18 @@ tally_case "an earlier bench's FAIL does not count" ""      0
 
 STUB_LIT_MODE=pass STUB_TALLY="" STUB_TALLY_RC=3 run_bench
 check "a harness that fails" 1 "the tally harness exited 3" $?
+
+# --- A test that passed the time before ---------------------------------------
+
+tally_case "three tests pass"             "OK OK"           0
+tally_case "one of them is now too big"   "OK TOOBIG"       1 "gate-test: 1 passed in the previous run and now too big: test3"
+tally_case "too big is reported once"     "OK TOOBIG"       0
+tally_case "one of them was not run"      ""                1 "gate-test: 1 passed in the previous run and now not run: test2"
+tally_case "not run is reported once"     ""                0
+tally_case "two tests pass"               "OK"              0
+tally_case "a filtered run leaves tests out on purpose" ""  0 "" --tests any
+tally_case "two tests pass again"         "OK"              0
+tally_case "so does a run without the slow tests" ""        0 "" --fast
 
 # --- Why a test did not build -------------------------------------------------
 

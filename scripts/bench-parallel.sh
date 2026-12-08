@@ -92,7 +92,7 @@ _gate_fail() {
 PICO=${PICO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 PARENT=$(dirname "$PICO")
 LLVM_REPO=${LLVM_REPO:-$PARENT/llvm-mc6809}
-LLVM_BUILD_SUBDIR=${LLVM_BUILD_SUBDIR:-llvm/cmake-build-debug-system}
+LLVM_BUILD_SUBDIR=${LLVM_BUILD_SUBDIR:-llvm/cmake-build-relassert-system}
 # MC6809_TOOLCHAIN points the whole bench at an installed toolchain instead
 # of a build tree: its bin/ is the compiler, and the cross files generated
 # below follow.  Without it, nothing changes.

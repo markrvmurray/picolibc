@@ -11,13 +11,13 @@
 # picolibc checkout (see scripts/README-mc6809.md):
 #   <repo>/../usim         — github.com/sim6809/usim checkout
 #   <repo>/../llvm-mc6809  — llvm-mc6809 checkout with a
-#                            cmake-build-debug-system build dir
+#                            cmake-build-relassert-system build dir
 #
 # Already-set environment values are preserved, so override any
 # individual path by exporting it before invoking this wrapper.
 PARENT=$(cd "$(dirname "$0")/.." && pwd)
 PARENT=$(dirname "$PARENT")
-LLVM_BUILD_SUBDIR=${LLVM_BUILD_SUBDIR:-llvm/cmake-build-debug-system}
+LLVM_BUILD_SUBDIR=${LLVM_BUILD_SUBDIR:-llvm/cmake-build-relassert-system}
 LLVM_BIN=${LLVM_BIN:-${PARENT}/llvm-mc6809/${LLVM_BUILD_SUBDIR}/bin}
 : "${USIM09BATCH:=${PARENT}/usim/usim09batch}"
 : "${LLVM_OBJCOPY:=${LLVM_BIN}/llvm-objcopy}"

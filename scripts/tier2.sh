@@ -35,7 +35,13 @@
 # libc function at the levels built (scripts/libc-fnsize): against the
 # nearest earlier compiler that was measured.
 #
-# The build directories are used as configured. bench-parallel's setup
+# LLVM_BUILD_SUBDIR picks the LLVM build tree whose compiler is tested
+# (default llvm/cmake-build-relassert-system: optimised, with assertions,
+# which compiles libc about eight times as fast as a debug tree and writes
+# the same code). A level set up for another tree's compiler is set up
+# again for this one first.
+#
+# Otherwise the build directories are used as configured. bench-parallel's setup
 # (meson --wipe, from the level's options) is what keeps their options
 # current; after changing options or the cross files, run a full
 # bench-parallel once first.
@@ -55,8 +61,10 @@ set -u
 PICO=${PICO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 PARENT=$(cd "$PICO/.." && pwd)
 LLVM_REPO=${LLVM_REPO:-$PARENT/llvm-mc6809}
-LLVM_BUILD_SUBDIR=${LLVM_BUILD_SUBDIR:-llvm/cmake-build-debug-system}
+LLVM_BUILD_SUBDIR=${LLVM_BUILD_SUBDIR:-llvm/cmake-build-relassert-system}
 LLVM_BIN=${LLVM_BIN:-$LLVM_REPO/$LLVM_BUILD_SUBDIR/bin}
+# bench-parallel, run from here, must look in the same places.
+export PICO LLVM_REPO LLVM_BUILD_SUBDIR LLVM_BIN
 
 ts() { date '+%H:%M:%S'; }
 LOGDIR=${TIER2_LOGDIR:-/tmp/tier2}
@@ -159,6 +167,20 @@ if [ "$libc_levels" != all ]; then
   for l in "${LIBC_LIST[@]}"; do
     [ -d "$PICO/builddir-mc6809-$l" ] || { echo "tier2: no builddir-mc6809-$l"; exit 1; }
   done
+fi
+
+# A build directory names its compiler by absolute path, from the cross file
+# as it stood when the directory was set up. One set up for another LLVM
+# build tree (LLVM_BUILD_SUBDIR), or never set up, is set up for this one:
+# bench-parallel's own set-up of a level, about 20 seconds each.
+stale=()
+for l in "${BUILT[@]}"; do
+  grep -q -F "$clang " "$PICO/builddir-mc6809-$l/build.ninja" 2>/dev/null || stale+=("$l")
+done
+if [ ${#stale[@]} -gt 0 ]; then
+  echo "==[ $(ts) set up for $clang: ${stale[*]} ]=="
+  printf '%s\0' "${stale[@]}" \
+    | xargs -0 -P "$build_jobs" -n 1 "$PICO/scripts/bench-parallel.sh" _setup_wave
 fi
 
 # Logs from an earlier run would read as this one's until a level starts.

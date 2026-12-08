@@ -11,7 +11,7 @@
 # defaults (llvm-mc6809 a sibling of this picolibc checkout):
 #   PICO               picolibc checkout root      (default: this repo)
 #   LLVM_REPO          llvm-mc6809 checkout        (default: ../llvm-mc6809)
-#   LLVM_BUILD_SUBDIR  build dir within LLVM_REPO  (default: llvm/cmake-build-debug-system)
+#   LLVM_BUILD_SUBDIR  build dir within LLVM_REPO  (default: llvm/cmake-build-relassert-system)
 #   LLVM_BIN           toolchain bin directory     (default: $LLVM_REPO/$LLVM_BUILD_SUBDIR/bin)
 #   MC6809_TOOLCHAIN   an installed toolchain prefix; its bin/ becomes
 #                      LLVM_BIN, and the rest is derived from that compiler
@@ -23,7 +23,7 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 PICO=${PICO:-$(cd "$SCRIPT_DIR/.." && pwd)}
 PARENT=$(dirname "$PICO")
 LLVM_REPO=${LLVM_REPO:-$PARENT/llvm-mc6809}
-LLVM_BUILD_SUBDIR=${LLVM_BUILD_SUBDIR:-llvm/cmake-build-debug-system}
+LLVM_BUILD_SUBDIR=${LLVM_BUILD_SUBDIR:-llvm/cmake-build-relassert-system}
 # An installed toolchain instead of a build tree: one variable points the
 # generated cross files at it, and everything else follows -- the resource
 # directory, the OS-9 linker script and the floating-point module are all

@@ -19,7 +19,7 @@ other repositories are expected to sit next to this picolibc checkout.
 <parent>/
 ├── picolibc/        ← this checkout
 ├── llvm-mc6809/     ← the LLVM backend, with a build dir at
-│                       llvm/cmake-build-debug-system/
+│                       llvm/cmake-build-relassert-system/
 ├── usim/            ← the MC6809 simulator (usim09batch)
 └── mame/            ← optional: MAME llvm6309 wrapper (run-mc6809-mame),
                         only needed with BENCH_HD6309_BACKEND=mame
@@ -33,9 +33,18 @@ nothing assumes a home-directory path.
 1. **Build the compiler first** — the harness always uses your
    *just-built* clang from the LLVM tree:
    ```sh
-   cd ../llvm-mc6809/llvm/cmake-build-debug-system
-   cmake --build . --target all -j 8     # --target all: LTO needs a fresh ld.lld
+   cd ../llvm-mc6809/llvm
+   cmake -G Ninja -S . -B cmake-build-relassert-system \
+         -DCMAKE_BUILD_TYPE=Release -DLLVM_ENABLE_ASSERTIONS=ON \
+         -C ../clang/cmake/caches/MC6809.cmake          # once
+   cmake --build cmake-build-relassert-system --target all -j 8
+                                         # --target all: LTO needs a fresh ld.lld
    ```
+   The default tree is optimised and has assertions on: it compiles
+   picolibc about eight times as fast as a debug tree and writes the same
+   code. To test another tree's compiler, a debug one say, name it in
+   `LLVM_BUILD_SUBDIR`; a build directory set up for a different compiler
+   is set up again when `tier2.sh` or `bench-parallel.sh` next builds it.
 2. **Emulators** (the test runners): `usim09batch` runs everything,
    HD6309 included (`--hd6309`); the MAME-based `run-mc6809-mame` is an
    optional alternative for HD6309, selected with
@@ -49,7 +58,7 @@ nothing assumes a home-directory path.
 |---------------------|-------------------------------------------------|---------|
 | `PICO`              | this repo (auto-detected from the script path)  | picolibc checkout root |
 | `LLVM_REPO`         | `$PICO/../llvm-mc6809`                           | llvm-mc6809 checkout |
-| `LLVM_BUILD_SUBDIR` | `llvm/cmake-build-debug-system`                 | build dir within `LLVM_REPO` |
+| `LLVM_BUILD_SUBDIR` | `llvm/cmake-build-relassert-system`             | build dir within `LLVM_REPO` |
 | `LLVM_BIN`          | `$LLVM_REPO/$LLVM_BUILD_SUBDIR/bin`             | directory holding `clang`, `llvm-ar`, … |
 | `USIM`              | `$PICO/../usim`                                 | usim checkout |
 | `USIM09BATCH`       | `$USIM/usim09batch`                             | the simulator binary |

@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""libc-fnsize -- what a compiler change did to the size of every libc function.
+
+  libc-fnsize --nm LLVM-NM --llvm LLVM_REPO --pico PICOLIBC_DIR --levels L1,L2,...
+
+Reads the size of every function in PICOLIBC_DIR/builddir-mc6809-LEVEL/libc.a,
+compares it with the table saved for an earlier compiler, prints what moved,
+and saves the table for the compiler that built these.
+
+Tables are kept in ~/Documents/mc6809-bench/fnsize/ (FNSIZE_STORE overrides),
+one per compiler, named by a hash of the compiler's sources as they stood in
+LLVM_REPO when it was built: the llvm/lib, llvm/include, clang/lib,
+clang/include and lld trees, uncommitted changes included. So a change
+measured before it is committed is found again once it is, and a commit that
+touches only tests or documents is the same compiler as its parent.
+
+The comparison is with the nearest compiler back along the history that has a
+table and is not this one: HEAD itself when the tree has uncommitted source
+changes (the report is what those changes did), else the nearest ancestor
+(what the commits since did).
+
+Only levels in both tables are compared. An LTO level's libc.a is bitcode and
+has no function sizes; it is skipped.
+
+Functions that grew are always listed; -v lists the ones that shrank too.
+The exit status is 0 whatever moved: this reports, the reader judges.
+"""
+import argparse
+import collections
+import concurrent.futures
+import hashlib
+import os
+import subprocess
+import sys
+
+
+def git(repo, *args):
+    return subprocess.run(['git', '-C', repo] + list(args), capture_output=True, text=True).stdout.strip()
+
+
+SUBTREES = ['llvm/lib', 'llvm/include', 'clang/lib', 'clang/include', 'lld']
+
+
+def source_id(repo, rev):
+    """A name for the compiler whose sources are those of REV."""
+    h = hashlib.sha1()
+    for sub in SUBTREES:
+        h.update(git(repo, 'rev-parse', f'{rev}:{sub}').encode())
+    return h.hexdigest()[:12]
+
+
+def sizes(nm, archive):
+    out = subprocess.run([nm, '-S', '--defined-only', archive], capture_output=True, text=True).stdout
+    table = collections.OrderedDict()
+    member = ''
+    for line in out.splitlines():
+        if line.endswith(':'):
+            member = line[:-1]
+            continue
+        f = line.split()
+        if len(f) == 4 and f[2] in 'tTwW':
+            table[(member, f[3])] = int(f[1], 16)
+    return table
+
+
+def load(path):
+    tables = collections.OrderedDict()
+    with open(path) as fh:
+        for line in fh:
+            if line.startswith('#'):
+                continue
+            level, member, name, size = line.rstrip('\n').split('\t')
+            tables.setdefault(level, collections.OrderedDict())[(member, name)] = int(size)
+    return tables
+
+
+def save(path, tables, note):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + '.tmp'
+    with open(tmp, 'w') as fh:
+        fh.write(f'# {note}\n')
+        for level, table in tables.items():
+            for (member, name), size in table.items():
+                fh.write(f'{level}\t{member}\t{name}\t{size}\n')
+    os.replace(tmp, path)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--nm', required=True)
+    ap.add_argument('--llvm', required=True, help='the llvm-mc6809 repository')
+    ap.add_argument('--pico', required=True, help='the picolibc directory')
+    ap.add_argument('--levels', required=True, help='comma-separated bench levels')
+    ap.add_argument('-v', action='store_true', help='list the functions that shrank too')
+    ap.add_argument('--no-save', action='store_true', help="do not save this build's table")
+    args = ap.parse_args()
+
+    store = os.environ.get('FNSIZE_STORE', os.path.expanduser('~/Documents/mc6809-bench/fnsize'))
+    head = git(args.llvm, 'rev-parse', '--short=12', 'HEAD')
+    if not head:
+        sys.exit(f'libc-fnsize: {args.llvm} is not a git repository')
+    # The working tree as a commit, without touching it; empty if clean.
+    work = git(args.llvm, 'stash', 'create')
+    ident = source_id(args.llvm, work or 'HEAD')
+    what = f'{head}{" + uncommitted" if ident != source_id(args.llvm, "HEAD") else ""}'
+
+    levels = args.levels.split(',')
+    archives = [os.path.join(args.pico, f'builddir-mc6809-{level}', 'libc.a') for level in levels]
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        tables = list(pool.map(lambda a: sizes(args.nm, a) if os.path.exists(a) else None, archives))
+    now = collections.OrderedDict()
+    for level, table in zip(levels, tables):
+        if table is None:
+            print(f'  {level}: no libc.a')
+        elif sum(table.values()):  # an LTO level's archive is bitcode: no sizes
+            now[level] = table
+
+    # The nearest compiler back along the history that was measured and is
+    # not this one.
+    base_id = base_rev = None
+    measured = {f[:-4] for f in os.listdir(store) if f.endswith('.tsv')} if os.path.isdir(store) else set()
+    if measured - {ident}:
+        for rev in ['HEAD'] + git(args.llvm, 'rev-list', '--abbrev-commit', '--abbrev=12', '-n', '200', 'HEAD~1').split():
+            cand = source_id(args.llvm, rev)
+            if cand != ident and cand in measured:
+                base_id, base_rev = cand, (head if rev == 'HEAD' else rev)
+                break
+
+    print(f'libc function sizes: {what}' + (f', against {base_rev}' if base_id else ' (nothing earlier to compare with)'))
+    if base_id:
+        base = load(os.path.join(store, base_id + '.tsv'))
+        for level, table in now.items():
+            old = base.get(level)
+            if old is None:
+                print(f'  {level}: not measured at {base_rev}')
+                continue
+            grew = sorted(((table[k] - old[k], k) for k in old if k in table and table[k] > old[k]), reverse=True)
+            shrank = sorted((table[k] - old[k], k) for k in old if k in table and table[k] < old[k])
+            total_old, total_new = sum(old.values()), sum(table.values())
+            if not grew and not shrank and len(old) == len(table):
+                print(f'  {level}: identical')
+                continue
+            print(f'  {level}: text {total_old} -> {total_new} ({total_new - total_old:+d}); '
+                  f'{len(grew)} larger (+{sum(d for d, _ in grew)}), {len(shrank)} smaller ({sum(d for d, _ in shrank)}); '
+                  f'functions {len(old)} -> {len(table)}')
+            for d, (member, name) in grew[:40]:
+                print(f'      +{d:<4d} {name} ({member}) {old[(member, name)]} -> {table[(member, name)]}')
+            if args.v:
+                for d, (member, name) in shrank[:60]:
+                    print(f'      {d:<5d} {name} ({member}) {old[(member, name)]} -> {table[(member, name)]}')
+
+    if not args.no_save and now:
+        path = os.path.join(store, ident + '.tsv')
+        # A table for the same compiler may cover other levels: keep those.
+        if os.path.exists(path):
+            merged = load(path)
+            merged.update(now)
+            now = merged
+        save(path, now, f'llvm-mc6809 {what}')
+
+
+if __name__ == '__main__':
+    main()

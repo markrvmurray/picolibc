@@ -31,6 +31,10 @@
 # the plain form's); with --levels it narrows a run to what a change can
 # reach, e.g. `--levels Os-hd6309 --libc-levels O2` for a 6309-only change.
 #
+# Either way the run ends with what the change did to the size of every
+# libc function at the levels built (scripts/libc-fnsize): against the
+# nearest earlier compiler that was measured.
+#
 # The build directories are used as configured. bench-parallel's setup
 # (meson --wipe, from the level's options) is what keeps their options
 # current; after changing options or the cross files, run a full
@@ -221,14 +225,28 @@ if [ "$verify" -eq 1 ]; then
     fail=1
   fi
 fi
+# What the change did to the size of each libc function, said last.
+sizes() {
+  local IFS=,
+  "$PICO/scripts/libc-fnsize" --nm "$LLVM_BIN/llvm-nm" --llvm "$LLVM_REPO" \
+      --pico "$PICO" --levels "${BUILT[*]}"
+}
 if [ "$fail" -ne 0 ]; then
   echo "==[ $(ts) tier2: gate FAILED; no bench ]=="
   exit 1
 fi
-[ "$libc_only" -eq 1 ] && { echo "==[ $(ts) tier2: gate passed ]=="; exit 0; }
+if [ "$libc_only" -eq 1 ]; then
+  sizes
+  echo "==[ $(ts) tier2: gate passed ]=="
+  exit 0
+fi
 
 # --- 4. bench (it takes the lock itself) ------------------------------------
 exec 9>&-
 echo "==[ $(ts) bench-parallel --skip-build --levels $levels ]=="
-exec "$PICO/scripts/bench-parallel.sh" --skip-build --levels "$levels" \
+"$PICO/scripts/bench-parallel.sh" --skip-build --levels "$levels" \
      --build-jobs "$build_jobs" --test-jobs "$test_jobs" "${pass[@]+"${pass[@]}"}"
+rc=$?
+sizes
+echo "==[ $(ts) tier2 END, exit $rc ]=="
+exit "$rc"

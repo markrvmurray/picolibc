@@ -352,6 +352,23 @@ why_case "one object too big, another broken" BUILDFAIL \
   "${compile}../test/t.c:5:19: error: array is too large (7'200 elements)\nFAILED: [code=1] test/t.p/u.c.o \n../test/u.c:1:1: error: unknown type name 'x'\n"
 why_case "nothing said about it" BUILDFAIL "ninja: no work to do.\n"
 
+# A test that did not build is recorded under the name it has when it runs.
+cat > "$work/why/name.py" <<'EOF'
+import importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("harness", sys.argv[1])
+spec = importlib.util.spec_from_loader("harness", loader)
+harness = importlib.util.module_from_spec(spec)
+loader.exec_module(harness)
+print(harness._ledger_name({"name": "test-rmdir", "suite": ["picolibc:test-posix"]}))
+print(harness._ledger_name({"name": "lone", "suite": []}))
+EOF
+got=$(python3 "$work/why/name.py" "$SCRIPT_DIR/run-mc6809-tests" | tr '\n' '|')
+if [ "$got" = "test-posix - picolibc:test-rmdir|lone|" ]; then
+  echo "ok   a test is recorded under meson's name for it"; passed=$((passed + 1))
+else
+  echo "FAIL a test is recorded under meson's name for it: $got"; failed=$((failed + 1))
+fi
+
 # --- The commit a run records -------------------------------------------------
 
 # lit_commit: the commit the newest lit run recorded.

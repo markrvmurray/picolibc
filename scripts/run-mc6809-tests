@@ -393,6 +393,19 @@ def _bare_test_name(name):
     return name.split(":")[-1].strip()
 
 
+def _ledger_name(t):
+    """The name a test is recorded under: the one meson's own logs give it,
+    `test-posix - picolibc:test-rmdir`, which is what a test run through
+    meson is recorded as.  A test recorded without meson -- one that shared
+    an OS-9 boot, one that did not build -- must be the same row in the
+    ledger as when it ran, or it cannot be compared with the time before."""
+    suite = (t.get("suite") or [None])[0]          # "picolibc:test-posix"
+    if suite and ":" in suite:
+        project, subdir = suite.split(":", 1)
+        return f"{subdir} - {project}:{t['name']}"
+    return t["name"]
+
+
 def _is_os9_builddir(builddir):
     return "os9" in os.path.basename(str(builddir))
 
@@ -1335,7 +1348,7 @@ def run_multi(args):
                 print(why, flush=True)
                 flog.write(why + "\n")
             if conn is not None:
-                insert_result(conn, run_ids[lvl], t["name"],
+                insert_result(conn, run_ids[lvl], _ledger_name(t),
                               status, -1, 0.0, None,
                               f"{lvl}{suffix}", None)
         n_fail = sum(1 for _, t in buildfails if t["status"] == "BUILDFAIL")
@@ -1702,7 +1715,7 @@ def main():
                 print(why, flush=True)
                 flog.write(why + "\n")
             if conn is not None:
-                insert_result(conn, run_id, t["name"], status,
+                insert_result(conn, run_id, _ledger_name(t), status,
                               -1, 0.0, None, rec_ol, None)
         n_fail = sum(1 for t in buildfail if t["status"] == "BUILDFAIL")
         print(f"[not built] {len(buildfail) - n_fail} too big, "
@@ -1739,15 +1752,7 @@ def main():
         if name in os9_batched:
             rc, out = os9_batched[name]
             result = {0: "OK", 77: "SKIP", 99: "ERROR"}.get(rc, "FAIL")
-            # Under the name meson's own logs use, so a test that shared a
-            # boot and one that did not are the same row in the ledger --
-            # `test-posix - picolibc:test-rmdir`, not the bare name the
-            # harness dispatches by.
-            suite = (t.get("suite") or [None])[0]          # "picolibc:test-posix"
-            full = name
-            if suite and ":" in suite:
-                project, subdir = suite.split(":", 1)
-                full = f"{subdir} - {project}:{name}"
+            full = _ledger_name(t)
             # Size still comes from the program itself, which sharing a boot
             # does not change.
             parsed = (full, result, rc, out, "", 0.0, None,

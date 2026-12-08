@@ -33,17 +33,22 @@
 # OF THE POSSIBILITY OF SUCH DAMAGE.
 #
 libc_tests_common = [
-  'basename',
-  'dirname',
-  'fnmatch',
   'phantom-bit1',
   'qsort',
   'snprintf',
   'sno',
   'string',
   'strtol',
-  'wcstol',
 ]
+
+# Offered only where libc has what they call: basename, dirname and
+# fnmatch are in libc/posix, wcstol and wcstoul are wide.
+if posix_extensions
+  libc_tests_common += ['basename', 'dirname', 'fnmatch']
+endif
+if io_wchar or mb_capable
+  libc_tests_common += ['wcstol']
+endif
 
 # sscanf pulls in vfscanf's %f / %e / %g / %a (FP) handling — gate on libm.
 if get_option('want-libm')

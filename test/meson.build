@@ -40,7 +40,6 @@ tests = [
   'test-c17-names',
   'test-environ',
   'test-except',
-  'test-getdate',
   'test-getopt',
   'test-hello',
   'test-header-param-names',
@@ -51,9 +50,7 @@ tests = [
   'test-ssize-max',
   'test-hosted-exit-fail',
   'test-ilp32',
-  'test-libgen-basename',
   'test-raise',
-  'test-regex',
   'test-riscv-jvt',
   'test-scmpu',
   'test-setjmp',
@@ -71,10 +68,31 @@ tests = [
   'test-visibility-iso',
   'test-visibility-posix',
   'test-visibility-xsi',
-  'test-wcsftime',
   'test-wctomb',
-  'test-wint_t',
 ]
+
+# A test is offered only where the library it links against has what it
+# calls. Each group below is under the condition its functions are built
+# under in libc, so a configuration that leaves them out builds every test
+# it is given, and a test that fails to link is a failure.
+
+# basename and the regular-expression functions (libc/posix).
+if posix_extensions
+  tests += [
+    'test-libgen-basename',
+    'test-regex',
+  ]
+endif
+
+# wcsftime and the wide string functions (libc/time, libc/string).
+if io_wchar or mb_capable
+  tests += ['test-wcsftime']
+endif
+
+# towupper (libc/ctype).
+if mb_capable
+  tests += ['test-wint_t']
+endif
 
 # Bug #339: test-strftime/test-time/test-time2 pull in the
 # double-precision printf path (e.g. difftime + the strftime engine's
@@ -84,12 +102,18 @@ tests = [
 # exist and fail to link, so only offer them where double IO is built.
 # (They are still oversized at -fp on mc6809 — see Bug #339 for the
 # remaining size work.)
+# test-getdate checks getdate against strftime and needs the same.
 if stdio_float
   tests += [
+    'test-getdate',
     'test-strftime',
-    'test-time',
     'test-time2',
   ]
+  # test-time calls every function <time.h> declares. The OS-9 layer has
+  # no times (so no clock) and none of the clock_* functions.
+  if not has_os_os9
+    tests += ['test-time']
+  endif
 endif
 
 # test-math-generic calls the classification functions behind <math.h>'s
@@ -386,18 +410,21 @@ foreach params : targets
   endif
 
   if have_cplusplus
-    t1 = 'test-inttypes-cplusplus'
-    t1_src = t1 + '.cpp'
-    test(t1 + target,
-         executable(t1 + target, t1_src,
-                    cpp_args: _cpp_args,
-		    link_args: _cpp_args + _link_args,
-		    objects: _objs,
-		    link_depends: _link_depends,
-                    include_directories: inc),
-         depends: bios_bin,
-         suite: 'test',
-         env: test_env)
+    # wcstoimax and wcstoumax are wide (libc/stdio).
+    if io_wchar or mb_capable
+      t1 = 'test-inttypes-cplusplus'
+      t1_src = t1 + '.cpp'
+      test(t1 + target,
+           executable(t1 + target, t1_src,
+                      cpp_args: _cpp_args,
+                      link_args: _cpp_args + _link_args,
+                      objects: _objs,
+                      link_depends: _link_depends,
+                      include_directories: inc),
+           depends: bios_bin,
+           suite: 'test',
+           env: test_env)
+    endif
 
     t1 = 'test-cplusplus'
     t1_src = t1 + '.cpp'

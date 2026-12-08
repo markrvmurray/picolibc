@@ -33,7 +33,12 @@
 # OF THE POSSIBILITY OF SUCH DAMAGE.
 #
 
-tests = ['tiswctype', 'twctrans']
+# Both call the wide classification and mapping functions, which
+# libc/ctype builds only when multibyte capable.
+tests = []
+if mb_capable
+  tests += ['tiswctype', 'twctrans']
+endif
 
 cygwin_tests = ['twctype']
 

@@ -42,12 +42,10 @@ tests = [
   'test-fopencookie',
   'test-funopen',
   'test-fwrite-fast-path',
-  'test-fwrite-error',
   'test-put',
   'test-sprintf-percent-n',
   'test-sprintf-s',
   'test-sprintf-time',
-  'test-strfromf',
   'test-vfprintf-s',
   'test-vsnprintf-s',
   'test-stdin-stream',
@@ -63,6 +61,15 @@ tests = [
   'test-ftell-write',
   'test-ungetc-start-fflush',
 ]
+
+# Offered only where libc has what they call: fwide is built with the wide
+# stdio functions, strfromd and strfromf with double IO.
+if io_wchar or mb_capable
+  tests += ['test-fwrite-error']
+endif
+if stdio_float
+  tests += ['test-strfromf']
+endif
 
 # %a is hex float — only build when libm/FP is enabled.
 if get_option('want-libm')
@@ -138,8 +145,11 @@ if tests_enable_posix_io
     'test-setvbuf',
     'test-tmpnam',
     'test-ungetc-ftell',
-    'test-wchar',
   ]
+  # fputws, fgetwc and fgetws are wide.
+  if io_wchar or mb_capable
+    tests += ['test-wchar']
+  endif
 endif
 
 if has_os_posix or use_stdlib

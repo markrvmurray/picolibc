@@ -56,8 +56,12 @@ tests_mem = [
   'test-strsep',
   'test-strsignal',
   'test-strverscmp',
-  'test-wcwidth',
   ]
+
+# wcwidth and wcswidth are built with the wide string functions.
+if io_wchar or mb_capable
+  tests_mem += ['test-wcwidth']
+endif
 
 tests_string = tests_mem
 

@@ -37,7 +37,6 @@ tests = [
   'test-a64l',
   'test-atexit',
   'test-bsearch',
-  'test-c-locale-bytes',
   'test-call-once',
   'test-double-free',
   'test-getsubopt',
@@ -69,9 +68,19 @@ if stdio_float
   tests += ['test-efcvt']
 endif
 
+# test-c-locale-bytes calls the wide classification functions (isw*,
+# tow*), which libc/ctype builds only when multibyte capable.
+if mb_capable
+  tests += ['test-c-locale-bytes']
+endif
+
 # test-rand and test-strtod use FP — gate on libm.
 if get_option('want-libm')
-  tests += ['test-rand', 'test-strtod']
+  tests += ['test-rand']
+  # test-strtod checks wcstod and wcstof beside strtod.
+  if io_wchar or mb_capable
+    tests += ['test-strtod']
+  endif
 endif
 
 tests_cpp = [

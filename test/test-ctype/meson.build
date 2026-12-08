@@ -33,10 +33,15 @@
 # OF THE POSSIBILITY OF SUCH DAMAGE.
 #
 
-tests_ctype = [
-  'test-ctype',
-  'test-iswctype',
+# Both call the wide classification functions (isw*), which libc/ctype
+# builds only when multibyte capable.
+tests_ctype = []
+if mb_capable
+  tests_ctype += [
+    'test-ctype',
+    'test-iswctype',
   ]
+endif
 
 # These tests compare native and picolibc results
 tests_ctype_diff = [

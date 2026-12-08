@@ -64,6 +64,15 @@ tests = [
 tests_failure = []
 test_skip = []
 
+# fnmatch and the password and group functions are in libc/posix.
+if not posix_extensions
+  test_skip += [
+    'test-fnmatch',
+    'test-grp',
+    'test-pwd',
+  ]
+endif
+
 if enable_native_tests
   test_skip += [
     'test-dirent',

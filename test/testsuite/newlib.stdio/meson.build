@@ -33,7 +33,12 @@
 # OF THE POSSIBILITY OF SUCH DAMAGE.
 #
 
-tests = ['nulprintf', 'swprintf']
+tests = ['nulprintf']
+
+# swprintf is built with the wide stdio functions.
+if io_wchar or mb_capable
+  tests += ['swprintf']
+endif
 
 foreach params : targets
   target = params['name']

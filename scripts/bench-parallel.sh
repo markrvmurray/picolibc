@@ -239,8 +239,17 @@ COMMON=(
 )
 
 level_opts() {
-  # Levels without a native meson mapping (z, fast) go through
+  # Levels without a native meson mapping (s, z, fast) go through
   # optimization=plain + an explicit -O flag injected into c/cpp_args.
+  #
+  # -Os is one of them: for clang, meson's optimization=s is -Oz, so a level
+  # set up that way measured the same compiler as the Oz level beside it,
+  # and nothing measured -Os, where a function is `optsize` and not
+  # `minsize`.  Until run 7469 every Os row in the ledger is -Oz.
+  # Nothing else in the library changes with it: the sources that choose a
+  # small form test the compiler's __OPTIMIZE_SIZE__, set by both.
+  local os="-Doptimization=plain -Dc_args=-Os -Dcpp_args=-Os"
+  local os6309="-Doptimization=plain -Dc_args=['-Os','-mcpu=hd6309'] -Dcpp_args=['-Os','-mcpu=hd6309'] -Dc_link_args=-mcpu=hd6309 -Dcpp_link_args=-mcpu=hd6309"
   #
   # Naming convention:
   #   <opt>           plain MC6809, no LTO
@@ -256,7 +265,7 @@ level_opts() {
     O1)    echo "-Doptimization=1" ;;
     O2)    echo "-Doptimization=2" ;;
     O3)    echo "-Doptimization=3" ;;
-    Os)    echo "-Doptimization=s" ;;
+    Os)    echo "$os" ;;
     # Bug #269: at Og variants, _setup_wave additionally appends
     # `-mllvm -verify-machineinstrs` to c_args/cpp_args via a separate
     # meson configure call (the comma-separated single-string form
@@ -279,14 +288,14 @@ level_opts() {
     # module beside the program, which only Level 2 has room for.
     # os9-Os-hd6309 is the 6309 build on the 6309 NitrOS-9 Level 2: the
     # HD6309 code generator and the HD6309 build of the OS-9 builtins.
-    os9-Os) echo "-Doptimization=s -Dpicocrt=false -Dsemihost=false -Dos-os9=true -Dposix-console=true" ;;
-    os9-Os-fp) echo "-Doptimization=s -Dpicocrt=false -Dsemihost=false -Dos-os9=true -Dposix-console=true -Dstdio-float=true -Dwant-libm=true" ;;
-    os9-Os-hd6309) echo "-Doptimization=s -Dpicocrt=false -Dsemihost=false -Dos-os9=true -Dposix-console=true -Dc_args=-mcpu=hd6309 -Dcpp_args=-mcpu=hd6309 -Dc_link_args=-mcpu=hd6309 -Dcpp_link_args=-mcpu=hd6309" ;;
+    os9-Os) echo "$os -Dpicocrt=false -Dsemihost=false -Dos-os9=true -Dposix-console=true" ;;
+    os9-Os-fp) echo "$os -Dpicocrt=false -Dsemihost=false -Dos-os9=true -Dposix-console=true -Dstdio-float=true -Dwant-libm=true" ;;
+    os9-Os-hd6309) echo "$os6309 -Dpicocrt=false -Dsemihost=false -Dos-os9=true -Dposix-console=true" ;;
 
     # ---- plain MC6809, LTO ----
     O2-lto) echo "-Doptimization=2 -Db_lto=true" ;;
     O3-lto) echo "-Doptimization=3 -Db_lto=true" ;;
-    Os-lto) echo "-Doptimization=s -Db_lto=true" ;;
+    Os-lto) echo "$os -Db_lto=true" ;;
     # Os-lto with direct-page allocation: the link is told the program has
     # bytes of direct page to spare (-mlto-dp), and the compiler moves the
     # global variables that gain most into them, the C library's included.
@@ -303,8 +312,8 @@ level_opts() {
     # the case arm if a specific investigation needs it; passing one
     # of these names today prints `unknown level <name>` and skips
     # only that level's setup.
-    Os-hd6309)              echo "-Doptimization=s -Dc_args=-mcpu=hd6309 -Dcpp_args=-mcpu=hd6309 -Dc_link_args=-mcpu=hd6309 -Dcpp_link_args=-mcpu=hd6309" ;;
-    Os-lto-hd6309)          echo "-Doptimization=s -Db_lto=true -Dc_args=-mcpu=hd6309 -Dcpp_args=-mcpu=hd6309 -Dc_link_args=-mcpu=hd6309 -Dcpp_link_args=-mcpu=hd6309" ;;
+    Os-hd6309)              echo "$os6309" ;;
+    Os-lto-hd6309)          echo "$os6309 -Db_lto=true" ;;
     # The same with direct-page allocation (see Os-lto-dp). On the 6309 a
     # 32-bit variable can be taken too.
     Os-lto-hd6309-dp)       level_opts Os-lto-hd6309 ;;
@@ -323,8 +332,8 @@ level_opts() {
     # The same expectation applies as for the plain FP non-LTO levels:
     # many of these will overflow on a 64 KB target (HD6309 instruction
     # encodings are larger on average) and surface as BUILDFAIL via #237.
-    Os-hd6309-fp)              echo "-Doptimization=s -Dstdio-float=true -Dwant-libm=true -Dc_args=-mcpu=hd6309 -Dcpp_args=-mcpu=hd6309 -Dc_link_args=-mcpu=hd6309 -Dcpp_link_args=-mcpu=hd6309" ;;
-    Os-lto-hd6309-fp)          echo "-Doptimization=s -Db_lto=true -Dstdio-float=true -Dwant-libm=true -Dc_args=-mcpu=hd6309 -Dcpp_args=-mcpu=hd6309 -Dc_link_args=-mcpu=hd6309 -Dcpp_link_args=-mcpu=hd6309" ;;
+    Os-hd6309-fp)              echo "$os6309 -Dstdio-float=true -Dwant-libm=true" ;;
+    Os-lto-hd6309-fp)          echo "$os6309 -Db_lto=true -Dstdio-float=true -Dwant-libm=true" ;;
     O2-hd6309-fp)              echo "-Doptimization=2 -Dstdio-float=true -Dwant-libm=true -Dc_args=-mcpu=hd6309 -Dcpp_args=-mcpu=hd6309 -Dc_link_args=-mcpu=hd6309 -Dcpp_link_args=-mcpu=hd6309" ;;
     # Debugger-friendly + LTO + FP on HD6309: the most aggressive
     # configuration with -Og's source-level structure preserved.
@@ -347,10 +356,10 @@ level_opts() {
     # Os-fp is now distinct from Os-lto-fp: non-LTO baseline.  Pre-2026-05-09
     # it was identical to Os-lto-fp (both LTO=true) — the dedup was the
     # change.
-    Os-fp)     echo "-Doptimization=s -Dstdio-float=true -Dwant-libm=true" ;;
+    Os-fp)     echo "$os -Dstdio-float=true -Dwant-libm=true" ;;
     Oz-fp)     echo "-Doptimization=plain -Dc_args=-Oz -Dcpp_args=-Oz -Dstdio-float=true -Dwant-libm=true" ;;
     Ofast-fp)  echo "-Doptimization=plain -Dc_args=['-O3','-ffast-math'] -Dcpp_args=['-O3','-ffast-math'] -Dstdio-float=true -Dwant-libm=true" ;;
-    Os-lto-fp) echo "-Doptimization=s -Db_lto=true -Dstdio-float=true -Dwant-libm=true" ;;
+    Os-lto-fp) echo "$os -Db_lto=true -Dstdio-float=true -Dwant-libm=true" ;;
 
     *)     echo "unknown level $1" >&2; return 2 ;;
   esac

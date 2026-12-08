@@ -148,7 +148,8 @@ or `-hd6309-mame` to match.
 # 2. Configure and build one optimisation level by hand, with the bench's
 #    options (the COMMON list in bench-parallel.sh).
 meson setup builddir-mc6809-Os \
-    --cross-file scripts/cross-clang-mc6809-unknown-elf.txt -Doptimization=s \
+    --cross-file scripts/cross-clang-mc6809-unknown-elf.txt \
+    -Doptimization=plain -Dc_args=-Os -Dcpp_args=-Os \
     -Dformat-default=integer -Dprintf-aliases=false -Dstdio-float=false \
     -Dposix-extensions=false -Dsearch-extensions=true -Dwant-libm=false \
     -Dmb-capable=false -Dio-long-long=false -Dio-percent-b=true \
@@ -159,6 +160,12 @@ ninja -C builddir-mc6809-Os
 # 3. Run the test suite for that build dir.
 ./scripts/run-mc6809-tests-local --jobs 6 builddir-mc6809-Os
 ```
+
+`-Doptimization=s` is not `-Os` here: for clang meson spells it `-Oz`, which
+is what the `Oz` level is for. Every `Os` level is configured as above, with
+no optimisation level of meson's and `-Os` given to the compiler. (On the
+6309 it shares the argument with the processor:
+`-Dc_args="['-Os','-mcpu=hd6309']"`.)
 
 ## Full parallel bench
 
@@ -299,7 +306,7 @@ building picolibc as OS-9 program modules.  Configure with:
 meson setup builddir-mc6809-os9-Os \
     --cross-file scripts/cross-clang-mc6809-unknown-os9.txt \
     -Dpicocrt=false -Dsemihost=false -Dos-os9=true -Dposix-console=true \
-    -Dtests=true -Doptimization=s \
+    -Dtests=true -Doptimization=plain -Dc_args=-Os -Dcpp_args=-Os \
     -Dformat-default=integer -Dprintf-aliases=false -Dstdio-float=false \
     -Dposix-extensions=false -Dsearch-extensions=true -Dwant-libm=false \
     -Dmb-capable=false -Dio-long-long=false -Dio-percent-b=true \
@@ -314,7 +321,7 @@ do:
 meson setup builddir-mc6809-os9-Os-fp \
     --cross-file scripts/cross-clang-mc6809-unknown-os9.txt \
     -Dpicocrt=false -Dsemihost=false -Dos-os9=true -Dposix-console=true \
-    -Dtests=true -Doptimization=s \
+    -Dtests=true -Doptimization=plain -Dc_args=-Os -Dcpp_args=-Os \
     -Dformat-default=integer -Dprintf-aliases=false -Dstdio-float=true \
     -Dposix-extensions=false -Dsearch-extensions=true -Dwant-libm=true \
     -Dmb-capable=false -Dio-long-long=false -Dio-percent-b=true \

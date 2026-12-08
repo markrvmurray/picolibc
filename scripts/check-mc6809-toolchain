@@ -201,13 +201,33 @@ variant() {
   # flags, not on what is on disk, so clang still emits the -L, and the
   # program still runs because a 6809 libc runs on a 6309.  That is the
   # exact substitution this case exists to catch.
-  vlib=$PREFIX/lib/clang-runtimes/$vtriple/$vdir/libc.a
-  # The driver joins the directory with the host's separator, and -###
-  # quotes a backslash by doubling it, so on Windows the path reads
-  # clang-runtimes\\mc6809-unknown-unknown\\hd6309.  Compare in one spelling.
+  links_from "$vtriple" "$vflags" "$vdir"
+
+  # Not `printf ... | run_case`: the right-hand side of a pipe is a subshell,
+  # and every count it makes -- pass, fail, not-run, and the flag that says a
+  # case could not be attempted -- is discarded when it returns.  Twelve
+  # cases reported into that void, so a variant that failed still left
+  # fail=0.  A file keeps run_case in this shell.
+  printf '%s\n' "$vsrc" > "$work/variant.c"
+  run_case "$vdir" "$vtriple" "$vexpect" "$vflags" < "$work/variant.c"
+}
+
+# link_line TRIPLE "FLAGS" -- the link clang would run, into $work/v.link.
+# The driver joins a directory with the host's separator, and -### quotes a
+# backslash by doubling it, so on Windows the path reads
+# clang-runtimes\\mc6809-unknown-unknown\\hd6309.  It is left in one spelling.
+link_line() {
   # shellcheck disable=SC2086
-  "$CLANG" --target="$vtriple" $vflags -### -x c - -o "$work/v.bin" \
+  "$CLANG" --target="$1" $2 -### -x c - -o "$work/v.bin" \
     < /dev/null 2>&1 | tr '\\' / | sed 's|//*|/|g' > "$work/v.link"
+}
+
+# links_from TRIPLE "FLAGS" DIR -- the first half of a variant's check, for
+# a target whose programs cannot be run here as well.
+links_from() {
+  vtriple=$1; vflags=$2; vdir=$3
+  vlib=$PREFIX/lib/clang-runtimes/$vtriple/$vdir/libc.a
+  link_line "$vtriple" "$vflags"
   if ! grep -q "clang-runtimes/$vtriple/$vdir\"" "$work/v.link"; then
     echo "FAIL $vdir library ($vtriple): the link does not use $vdir/"
     # What it used instead, which is the half worth reading.
@@ -222,14 +242,23 @@ no libc.a there"
     echo "ok   $vdir library ($vtriple)"
     pass=$((pass + 1))
   fi
+}
 
-  # Not `printf ... | run_case`: the right-hand side of a pipe is a subshell,
-  # and every count it makes -- pass, fail, not-run, and the flag that says a
-  # case could not be attempted -- is discarded when it returns.  Twelve
-  # cases reported into that void, so a variant that failed still left
-  # fail=0.  A file keeps run_case in this shell.
-  printf '%s\n' "$vsrc" > "$work/variant.c"
-  run_case "$vdir" "$vtriple" "$vexpect" "$vflags" < "$work/variant.c"
+# small_library TRIPLE "FLAGS" -- the link must not use an -Os library.  The
+# small one is what a link gets unless its -O asks otherwise, and a bundle
+# that handed out the larger one to everybody would pass every other case
+# here: the program is the same and prints the same.
+small_library() {
+  link_line "$1" "$2"
+  if grep -q "clang-runtimes/$1/[^\"]*Os\"" "$work/v.link"; then
+    echo "FAIL small library ($1, ${2:-no -O}): the link uses an -Os library"
+    tr ' ' '\n' < "$work/v.link" | grep "clang-runtimes" | sort -u \
+      | sed 's/^/    /' | head -6
+    fail=$((fail + 1))
+  else
+    echo "ok   small library ($1, ${2:-no -O})"
+    pass=$((pass + 1))
+  fi
 }
 
 check_variants() {
@@ -250,7 +279,38 @@ EOF
 int main(void) { printf("%f %f\n", 3.5 * 2.0 + 1.0, sqrt(16.0)); return 0; }
 EOF
     done
+
+    # Each of those again, built with -Os and found ahead of the small one.
+    # Any -O but -Oz and -O0 asks for it, so each case here asks another way.
+    for flags in "-Os:Os" "-mcpu=hd6309 -O2:hd6309-Os"; do
+      variant "$triple" "${flags%:*}" "${flags##*:}" "12 squared is 144" <<'EOF'
+#include <stdio.h>
+#include <stdlib.h>
+int main(void) {
+  int n = atoi("12");
+  printf("%d squared is %d\n", n, n * n);
+  return 0;
+}
+EOF
+    done
+    for flags in "-mlibc=float -O1:fp-Os" "-mcpu=hd6309 -mlibc=float -O3:hd6309-fp-Os"; do
+      variant "$triple" "${flags%:*}" "${flags##*:}" "8.000000 4.000000" <<'EOF'
+#include <stdio.h>
+#include <math.h>
+int main(void) { printf("%f %f\n", 3.5 * 2.0 + 1.0, sqrt(16.0)); return 0; }
+EOF
+    done
+    for flags in "" "-O0" "-Oz" "-O2 -Oz" "-mcpu=hd6309" "-mlibc=float -Oz"; do
+      small_library "$triple" "$flags"
+    done
   done
+  # DECB has the integer libraries, each both ways, and no machine here to
+  # run a program on: the link is what can be checked.
+  links_from mc6809-unknown-decb "-mcpu=hd6309" hd6309
+  links_from mc6809-unknown-decb "-O2" Os
+  links_from mc6809-unknown-decb "-mcpu=hd6309 -Os" hd6309-Os
+  small_library mc6809-unknown-decb ""
+  small_library mc6809-unknown-decb "-Oz"
 }
 
 check_variants

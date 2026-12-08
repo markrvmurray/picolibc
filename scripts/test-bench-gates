@@ -280,6 +280,64 @@ tally_case "an earlier bench's FAIL does not count" ""      0
 STUB_LIT_MODE=pass STUB_TALLY="" STUB_TALLY_RC=3 run_bench
 check "a harness that fails" 1 "the tally harness exited 3" $?
 
+# --- Why a test did not build -------------------------------------------------
+
+# The real harness's reading of a failed build: a program that does not fit
+# is TOOBIG, anything else is BUILDFAIL.  A fake ninja says what the build
+# said.
+mkdir -p "$work/why/bd/meson-info" "$work/why/bin"
+cat > "$work/why/bin/ninja" <<'EOF'
+#!/bin/sh
+cat "$WHY_NINJA_OUTPUT"
+exit 1
+EOF
+chmod +x "$work/why/bin/ninja"
+cat > "$work/why/explain.py" <<'EOF'
+import importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("harness", sys.argv[1])
+spec = importlib.util.spec_from_loader("harness", loader)
+harness = importlib.util.module_from_spec(spec)
+loader.exec_module(harness)
+t = {"name": "t", "cmd": [sys.argv[2] + "/test/t"]}
+harness.explain_missing(sys.argv[2], [t])
+print(t["status"])
+EOF
+
+why_case() { # NAME WANTED_STATUS BUILD_OUTPUT
+  local name=$1 want=$2 got
+  printf '%b' "$3" > "$work/why/ninja.out"
+  got=$(PATH="$work/why/bin:$PATH" WHY_NINJA_OUTPUT="$work/why/ninja.out" \
+        python3 "$work/why/explain.py" "$SCRIPT_DIR/run-mc6809-tests" "$work/why/bd")
+  if [ "$got" = "$want" ]; then echo "ok   $name"; passed=$((passed + 1))
+  else echo "FAIL $name: $got, wanted $want"; failed=$((failed + 1)); fi
+}
+
+link='FAILED: [code=1] test/t \nclang ... -o test/t\n'
+compile='FAILED: [code=1] test/t.p/t.c.o \nclang ... -c ../test/t.c\n'
+why_case "a region overflows" TOOBIG \
+  "${link}ld.lld: error: section '.bss' will not fit in region 'ram': overflowed by 12 bytes\nclang: error: ld.lld command failed with exit code 1\n"
+why_case "a section runs into the next" TOOBIG \
+  "${link}ld.lld: error: section .text virtual address range overlaps with .stack\n"
+why_case "an OS-9 module over 64K" TOOBIG \
+  "${link}ld.lld: error: OS-9 module size 105314 exceeds 16-bit M\$Size field (max 65535)\n"
+why_case "an array over 64K, and what follows from it" TOOBIG \
+  "${compile}../test/t.c:5:19: error: array is too large (7'200 elements)\n../test/t.c:9:1: error: invalid application of 'sizeof' to an incomplete type\n2 errors generated.\n"
+why_case "an object over 64K" TOOBIG \
+  "${compile}error: value evaluated as 112048 is out of range.\n1 error generated.\n"
+why_case "a branch out of range is not a matter of size" BUILDFAIL \
+  "${compile}error: value evaluated as 130 is out of range.\n"
+why_case "an undefined symbol" BUILDFAIL \
+  "${link}ld.lld: error: undefined symbol: regcomp\n"
+why_case "too big and an undefined symbol besides" BUILDFAIL \
+  "${link}ld.lld: error: section '.bss' will not fit in region 'ram': overflowed by 12 bytes\nld.lld: error: undefined symbol: regcomp\n"
+why_case "the compiler failed" BUILDFAIL \
+  "${compile}../test/t.c:271:8: error: ran out of registers during register allocation in function 'f'\n"
+why_case "the compiler died without a word" BUILDFAIL \
+  "${compile}Assertion failed: (x), function f, file g.cpp, line 1.\n"
+why_case "one object too big, another broken" BUILDFAIL \
+  "${compile}../test/t.c:5:19: error: array is too large (7'200 elements)\nFAILED: [code=1] test/t.p/u.c.o \n../test/u.c:1:1: error: unknown type name 'x'\n"
+why_case "nothing said about it" BUILDFAIL "ninja: no work to do.\n"
+
 # --- The commit a run records -------------------------------------------------
 
 # lit_commit: the commit the newest lit run recorded.

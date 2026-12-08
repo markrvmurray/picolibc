@@ -570,6 +570,97 @@ def run_os9_batches(tests, builddir, size, jobs=1, verbose=True):
 
 
 
+# Every status a test can end with, in the order the summaries print them.
+STATUSES = ("OK", "EXPECTEDFAIL", "SKIP", "FAIL", "UNEXPECTEDPASS", "ERROR",
+            "TIMEOUT", "TOOBIG", "OSLIMIT", "BUILDFAIL")
+
+# What the compiler, the assembler and the linker say when a program cannot
+# exist in a 64K address space.  A test that does not build for one of these
+# reasons is TOOBIG: nothing is wrong with the compiler or the library.  A
+# test that does not build for any other reason is BUILDFAIL, and that is a
+# failure.
+_TOO_BIG = (
+    re.compile(r"will not fit in region"),          # lld: a memory region
+    re.compile(r"address range overlaps with"),     # lld: grew into the next
+    re.compile(r"OS-9 module size \d+ exceeds"),    # lld: an OS-9 module
+    re.compile(r"array is too large"),              # clang: one object
+)
+# The assembler, of a distance within one object.
+_OUT_OF_RANGE = re.compile(r"value evaluated as (-?\d+) is out of range")
+# Lines that only say an error was reported above.
+_ERROR_NOISE = re.compile(r"(linker|ld\.lld) command failed|errors? generated")
+
+
+def _too_big(error):
+    if any(p.search(error) for p in _TOO_BIG):
+        return True
+    m = _OUT_OF_RANGE.search(error)
+    return bool(m) and abs(int(m.group(1))) > 0xFFFF
+
+
+def _classify_build_errors(steps):
+    """STEPS is one list of error lines per failed build step of a test, a
+    compile or the link.  Returns (status, reason)."""
+    if not steps:
+        return "BUILDFAIL", "the build gave no error for it"
+    first_big = None
+    for output, errors in steps:
+        if not errors:
+            return "BUILDFAIL", f"{output}: failed with no error message"
+        if output.endswith((".o", ".obj")):
+            # A compile stops making sense after its first error: only that
+            # one is judged, the rest follow from it.
+            judged = errors[:1]
+        else:
+            # The linker reports each thing wrong separately.
+            judged = errors
+        for e in judged:
+            if not _too_big(e):
+                return "BUILDFAIL", e
+        first_big = first_big or errors[0]
+    return "TOOBIG", first_big
+
+
+def explain_missing(bd, tests):
+    """Say why each test in TESTS has no binary in build directory BD.
+
+    Builds just those tests again, which fails again, and reads what the
+    build says.  Sets t["status"] to TOOBIG or BUILDFAIL and t["why"] to the
+    error behind it."""
+    if not tests:
+        return
+    rel = {t["name"]: os.path.relpath(t["cmd"][0], bd) for t in tests}
+    try:
+        out = subprocess.run(
+            ["ninja", "-C", bd, "-k", "0"] + sorted(set(rel.values())),
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, errors="replace", check=False).stdout
+    except FileNotFoundError:
+        out = ""
+    # {step output: [error lines]} for every step ninja reports FAILED.
+    failed = {}
+    current = None
+    for line in out.splitlines():
+        m = re.match(r"FAILED: (?:\[code=\d+\] )?(\S+)", line)
+        if m:
+            current = failed.setdefault(m.group(1), [])
+            continue
+        if re.match(r"\[\d+/\d+\] |ninja: ", line):
+            current = None
+            continue
+        if current is None:
+            continue
+        m = re.search(r"\berror: (.*)", line)
+        if m and not _ERROR_NOISE.search(line):
+            current.append(m.group(1).strip())
+    for t in tests:
+        target = rel[t["name"]]
+        # A target's objects are in `<target>.p/`.
+        steps = [(o, errs) for o, errs in failed.items()
+                 if o == target or o.startswith(target + ".p/")]
+        t["status"], t["why"] = _classify_build_errors(steps)
+
+
 def preflight_fresh_binaries(skip_ninja=False, verbose=True, builddir=None):
     """Read intro-tests.json, refresh every test binary, return the
     subset that now exists, is executable, AND is no older than the
@@ -661,6 +752,7 @@ def preflight_fresh_binaries(skip_ninja=False, verbose=True, builddir=None):
             keep.append(t)
         else:
             buildfail.append(t)
+    explain_missing(bd, buildfail)
     if not skip_ninja:
         # Bug #280: per-ELF mtime audit was over-aggressive. It compared
         # each ELF against libc.a + compilers and dropped any ELF older
@@ -1231,18 +1323,24 @@ def run_multi(args):
     # before the pool starts, so no lock contention.
     if buildfails:
         for lvl, t in buildfails:
-            counts[(lvl, "BUILDFAIL")] += 1
-            results.append((lvl, (t["name"], "BUILDFAIL", -1, "", "", 0.0, None, None)))
-            line = (f"[{lvl:5s}] BUILDFAIL      rc=-1     0.00s            "
+            status = t["status"]
+            counts[(lvl, status)] += 1
+            results.append((lvl, (t["name"], status, -1, "", "", 0.0, None, None)))
+            line = (f"[{lvl:5s}] {status:14s} rc=-1     0.00s            "
                     f"{t['name']}")
             print(line, flush=True)
             ftally.write(line + "\n")
+            if status == "BUILDFAIL":
+                why = f"[{lvl}] {t['name']} did not build: {t['why']}"
+                print(why, flush=True)
+                flog.write(why + "\n")
             if conn is not None:
                 insert_result(conn, run_ids[lvl], t["name"],
-                              "BUILDFAIL", -1, 0.0, None,
+                              status, -1, 0.0, None,
                               f"{lvl}{suffix}", None)
-        print(f"[BUILDFAIL] recorded {len(buildfails)} link-failed "
-              f"test(s) up front", flush=True)
+        n_fail = sum(1 for _, t in buildfails if t["status"] == "BUILDFAIL")
+        print(f"[not built] {len(buildfails) - n_fail} too big, "
+              f"{n_fail} failed to build", flush=True)
 
     print(f"running {len(queue)} (level, test) pairs across "
           f"{len(pairs)} builddirs, --jobs {args.jobs}…", flush=True)
@@ -1319,9 +1417,7 @@ def run_multi(args):
             per_level[lvl][status] += n
         for lvl, _ in pairs:
             ftally.write(f"[{lvl}]\n")
-            for k in ("OK", "EXPECTEDFAIL", "SKIP", "FAIL",
-                      "UNEXPECTEDPASS", "ERROR", "TIMEOUT",
-                      "TOOBIG", "OSLIMIT", "BUILDFAIL"):
+            for k in STATUSES:
                 if per_level[lvl].get(k):
                     ftally.write(f"  {k:14s} {per_level[lvl][k]}\n")
             ftally.write(f"  TOTAL          {sum(per_level[lvl].values())}\n")
@@ -1332,9 +1428,7 @@ def run_multi(args):
 
     for lvl, _ in pairs:
         parts = [f"{k}={per_level[lvl][k]}"
-                 for k in ("OK", "EXPECTEDFAIL", "SKIP", "FAIL",
-                           "UNEXPECTEDPASS", "ERROR", "TIMEOUT",
-                           "BUILDFAIL")
+                 for k in STATUSES
                  if per_level[lvl].get(k)]
         print(f"[{lvl:5s}] " + "  ".join(parts) +
               f"  TOTAL={sum(per_level[lvl].values())}")
@@ -1597,16 +1691,22 @@ def main():
         if rec_ol and args.tests:
             rec_ol = f"{rec_ol}-quick"
         for t in buildfail:
-            counts["BUILDFAIL"] += 1
-            results.append((t["name"], "BUILDFAIL", -1, "", "", 0.0, None, None))
-            line = f"BUILDFAIL      rc=-1     0.00s            {t['name']}"
+            status = t["status"]
+            counts[status] += 1
+            results.append((t["name"], status, -1, "", "", 0.0, None, None))
+            line = f"{status:14s} rc=-1     0.00s            {t['name']}"
             print(line, flush=True)
             ftally.write(line + "\n")
+            if status == "BUILDFAIL":
+                why = f"{t['name']} did not build: {t['why']}"
+                print(why, flush=True)
+                flog.write(why + "\n")
             if conn is not None:
-                insert_result(conn, run_id, t["name"], "BUILDFAIL",
+                insert_result(conn, run_id, t["name"], status,
                               -1, 0.0, None, rec_ol, None)
-        print(f"[BUILDFAIL] recorded {len(buildfail)} link-failed "
-              f"test(s) up front", flush=True)
+        n_fail = sum(1 for t in buildfail if t["status"] == "BUILDFAIL")
+        print(f"[not built] {len(buildfail) - n_fail} too big, "
+              f"{n_fail} failed to build", flush=True)
 
     # The floating-point ROM is a module the program links to at run time, so
     # it has to be on the disk of every run -- and a level built with libm but
@@ -1710,8 +1810,7 @@ def main():
                     record(fut.result(), i, len(tests))
     finally:
         ftally.write("-" * 50 + "\n")
-        for k in ("OK", "EXPECTEDFAIL", "SKIP", "FAIL", "UNEXPECTEDPASS",
-                  "ERROR", "TIMEOUT", "BUILDFAIL"):
+        for k in STATUSES:
             if counts.get(k):
                 ftally.write(f"{k:14s} {counts[k]}\n")
         ftally.write(f"TOTAL          {sum(counts.values())}\n")
@@ -1721,9 +1820,7 @@ def main():
             conn.close()
 
     parts = [f"{k}={counts[k]}"
-             for k in ("OK", "EXPECTEDFAIL", "SKIP", "FAIL",
-                       "UNEXPECTEDPASS", "ERROR", "TIMEOUT",
-                       "TOOBIG", "OSLIMIT", "BUILDFAIL")
+             for k in STATUSES
              if counts.get(k)]
     print("  ".join(parts) + f"  TOTAL={sum(counts.values())}")
     print(f"per-test: {OUT}")

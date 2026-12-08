@@ -19,14 +19,29 @@
 #   4. bench-parallel.sh --skip-build over the bench levels: lit gate,
 #      tests, ledger.
 #
+# --quick is the check to run after each change. The build is nearly all of
+# the time, and most of the build is libc.a at the thirty levels that are
+# not benched, so --quick builds only:
+#   * the bench levels, in full (libc, tests): O2, Og (which compiles under
+#     the machine verifier), Os, Os-hd6309;
+#   * libc.a alone at O0, os9-Os and Os-hd6309-fp: no optimisation, the OS-9
+#     target, and floating point with the wide arithmetic of libm.
+# The plain form, every level, is for the end of a piece of work and before
+# a full bench. --libc-levels names the libc-only levels yourself ("all" is
+# the plain form's); with --levels it narrows a run to what a change can
+# reach, e.g. `--levels Os-hd6309 --libc-levels O2` for a 6309-only change.
+#
 # The build directories are used as configured. bench-parallel's setup
 # (meson --wipe, from the level's options) is what keeps their options
 # current; after changing options or the cross files, run a full
 # bench-parallel once first.
 #
-# Usage: tier2.sh [--levels LIST] [--build-jobs N] [--test-jobs N]
+# Usage: tier2.sh [--quick] [--levels LIST] [--libc-levels LIST|all]
+#                 [--build-jobs N] [--test-jobs N]
 #                 [--libc-only] [--no-verify] [other bench-parallel options]
+#   --quick       libc.a at O0, os9-Os and Os-hd6309-fp only (see above)
 #   --levels      bench levels, default O2,Og,Os,Os-hd6309
+#   --libc-levels levels to build libc.a alone at, default all
 #   --libc-only   stop after the gate (no bench)
 #   --no-verify   skip the machine-verifier compile of libc
 # Other options go to bench-parallel.sh unchanged.
@@ -77,6 +92,7 @@ _level() {
 if [ "${1:-}" = "__level" ]; then shift; _level "$@"; exit 0; fi
 
 levels="O2,Og,Os,Os-hd6309"
+libc_levels=all
 build_jobs=6
 test_jobs=16
 libc_only=0
@@ -85,11 +101,13 @@ pass=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --levels)     levels="$2"; shift 2 ;;
+    --quick)      libc_levels="O0,os9-Os,Os-hd6309-fp"; shift ;;
+    --libc-levels) libc_levels="$2"; shift 2 ;;
     --build-jobs) build_jobs="$2"; shift 2 ;;
     --test-jobs)  test_jobs="$2"; shift 2 ;;
     --libc-only)  libc_only=1; shift ;;
     --no-verify)  verify=0; shift ;;
-    -h|--help)    sed -n '2,33p' "$0"; exit 0 ;;
+    -h|--help)    sed -n '2,/^$/p' "$0"; exit 0 ;;
     *)            pass+=("$1"); shift ;;
   esac
 done
@@ -123,14 +141,32 @@ is_bench() { local l; for l in "${LEVEL_LIST[@]}"; do [ "$1" = "$l" ] && return 
 for l in "${LEVEL_LIST[@]}"; do
   [ -d "$PICO/builddir-mc6809-$l" ] || { echo "tier2: no builddir-mc6809-$l"; exit 1; }
 done
-
-# Logs from an earlier run would read as this one's until a level starts.
-rm -f "$LOGDIR"/builddir-mc6809-*.log
-echo "==[ $(ts) build: libc.a at every level, everything at $levels ]=="
-jobs_list=$(mktemp)
+# The levels built at all: the bench levels and the libc-only ones.
+BUILT=()
 for bd in "$PICO"/builddir-mc6809-*; do
   [ -d "$bd" ] || continue
   l=${bd##*/builddir-mc6809-}
+  if is_bench "$l" || [ "$libc_levels" = all ] || [[ ",$libc_levels," == *",$l,"* ]]; then
+    BUILT+=("$l")
+  fi
+done
+IFS=, read -ra LIBC_LIST <<< "$libc_levels"
+if [ "$libc_levels" != all ]; then
+  for l in "${LIBC_LIST[@]}"; do
+    [ -d "$PICO/builddir-mc6809-$l" ] || { echo "tier2: no builddir-mc6809-$l"; exit 1; }
+  done
+fi
+
+# Logs from an earlier run would read as this one's until a level starts.
+rm -f "$LOGDIR"/builddir-mc6809-*.log
+if [ "$libc_levels" = all ]; then
+  echo "==[ $(ts) build: libc.a at every level, everything at $levels ]=="
+else
+  echo "==[ $(ts) build: libc.a at $libc_levels, everything at $levels ]=="
+fi
+jobs_list=$(mktemp)
+for l in "${BUILT[@]}"; do
+  bd="$PICO/builddir-mc6809-$l"
   if is_bench "$l"; then echo "$bd 1"; else echo "$bd 0"; fi
 done > "$jobs_list"
 results=$(xargs -P "$build_jobs" -L 1 "$0" __level < "$jobs_list")
@@ -140,10 +176,9 @@ echo "==[ $(ts) build done ]=="
 # --- 3. gate ----------------------------------------------------------------
 fail=0
 nlev=0
-for bd in "$PICO"/builddir-mc6809-*; do
-  [ -d "$bd" ] || continue
+for l in "${BUILT[@]}"; do
+  bd="$PICO/builddir-mc6809-$l"
   nlev=$((nlev + 1))
-  l=${bd##*/builddir-mc6809-}
   # Each job reports "<builddir> <rc>"; a level that never reported never
   # built, and what lies in it is from some earlier compiler.
   if ! printf '%s\n' "$results" | grep -q "^builddir-mc6809-$l "; then

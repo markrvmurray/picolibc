@@ -38,13 +38,12 @@
 # LLVM_BUILD_SUBDIR picks the LLVM build tree whose compiler is tested
 # (default llvm/cmake-build-relassert-system: optimised, with assertions,
 # which compiles libc about eight times as fast as a debug tree and writes
-# the same code). A level set up for another tree's compiler is set up
-# again for this one first.
+# the same code).
 #
-# Otherwise the build directories are used as configured. bench-parallel's setup
-# (meson --wipe, from the level's options) is what keeps their options
-# current; after changing options or the cross files, run a full
-# bench-parallel once first.
+# The build directories are used as configured, where that is how
+# bench-parallel would configure them now. A level whose options, cross
+# file or compiler have changed since it was set up is set up again first
+# (bench-parallel's own set-up, meson --wipe from the level's options).
 #
 # Usage: tier2.sh [--quick] [--levels LIST] [--libc-levels LIST|all]
 #                 [--build-jobs N] [--test-jobs N]
@@ -169,16 +168,17 @@ if [ "$libc_levels" != all ]; then
   done
 fi
 
-# A build directory names its compiler by absolute path, from the cross file
-# as it stood when the directory was set up. One set up for another LLVM
-# build tree (LLVM_BUILD_SUBDIR), or never set up, is set up for this one:
-# bench-parallel's own set-up of a level, about 20 seconds each.
+# A build directory keeps the options and the cross file it was set up
+# with, and the cross file names the compiler by absolute path. One that
+# bench-parallel would set up differently now -- another LLVM build tree
+# (LLVM_BUILD_SUBDIR), a level whose options have changed, a directory
+# never set up -- is set up again: about 20 seconds each.
 stale=()
 for l in "${BUILT[@]}"; do
-  grep -q -F "$clang " "$PICO/builddir-mc6809-$l/build.ninja" 2>/dev/null || stale+=("$l")
+  "$PICO/scripts/bench-parallel.sh" _setup_current "$l" || stale+=("$l")
 done
 if [ ${#stale[@]} -gt 0 ]; then
-  echo "==[ $(ts) set up for $clang: ${stale[*]} ]=="
+  echo "==[ $(ts) set up again: ${stale[*]} ]=="
   printf '%s\0' "${stale[@]}" \
     | xargs -0 -P "$build_jobs" -n 1 "$PICO/scripts/bench-parallel.sh" _setup_wave
 fi

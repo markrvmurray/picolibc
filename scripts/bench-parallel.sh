@@ -403,13 +403,15 @@ level_recorded_as() {
   else level_record_label "$1"; fi
 }
 
-_setup_wave() {
+# What a level is set up with. Sets, for LABEL: opts (given to `meson
+# setup`), cross (its cross file), and full_c, full_cpp, full_link,
+# full_cpp_link (given to a `meson configure` after it, where not empty).
+# The caller declares them local.
+_setup_plan() {
   local label="$1"
-  local bd wl opts cross
-  bd="$(wave_bd "$label")"
-  wl="$(wave_log "$label")"
   opts="$(level_opts "$label")" || return 2
   cross="$(level_cross "$label")"
+  full_c="" full_cpp="" full_link="" full_cpp_link=""
 
   # Bug #269: at Og variants, append `-mllvm -verify-machineinstrs`
   # to c_args / cpp_args. The MachineVerifier catches the Bug #247 /
@@ -418,7 +420,7 @@ _setup_wave() {
   # diagnoses. Done as a separate `meson configure` call so the
   # quoted multi-word string survives (meson's `-Dc_args=foo,bar`
   # comma form is treated as a single-element array, useless here).
-  local existing_c existing_cpp full_c full_cpp
+  local existing_c existing_cpp
   case "$label" in
     Og|Og-fp|Og-hd6309|Og-lto-hd6309-fp)
       # Read whatever the level's level_opts already set, append the
@@ -440,7 +442,6 @@ _setup_wave() {
   # form arrives as a single argument, see above), so this too is applied
   # with `meson configure` after the set-up. 64 bytes leaves room in the 223
   # the page has for the direct-page tests' own variables.
-  local full_link="" full_cpp_link=""
   case "$label" in
     *-dp)
       full_link=$(echo "$opts" | tr ' ' '\n' | grep -E '^-Dc_link_args=' | head -1 | sed 's/^-Dc_link_args=//')
@@ -450,6 +451,39 @@ _setup_wave() {
       opts=$(echo "$opts" | tr ' ' '\n' | grep -v -E '^-D(c|cpp)_link_args=' | tr '\n' ' ')
       ;;
   esac
+}
+
+# The set-up a build directory was given is written in it, and a level is
+# current when that is the set-up it would be given now: the cross file by
+# its contents (which name the compiler), the options every level has, and
+# the level's own. tier2.sh, which builds in the directories as they are,
+# asks this first, so a change to a level's options reaches it without a
+# full bench in between.
+_setup_stamp() {
+  local opts cross full_c full_cpp full_link full_cpp_link
+  _setup_plan "$1" || return 2
+  echo "cross $(cksum < "$cross")"
+  echo "common ${COMMON[*]}"
+  echo "level $opts"
+  echo "c_args $full_c"
+  echo "cpp_args $full_cpp"
+  echo "c_link_args $full_link"
+  echo "cpp_link_args $full_cpp_link"
+}
+
+_setup_current() {
+  local bd
+  bd="$(wave_bd "$1")"
+  [ -f "$bd/build.ninja" ] && [ -f "$bd/bench-setup" ] \
+    && [ "$(cat "$bd/bench-setup")" = "$(_setup_stamp "$1")" ]
+}
+
+_setup_wave() {
+  local label="$1"
+  local bd wl opts cross full_c full_cpp full_link full_cpp_link
+  bd="$(wave_bd "$label")"
+  wl="$(wave_log "$label")"
+  _setup_plan "$label" || return 2
 
   echo "==[ $(ts) $label setup ]== bd=$bd cross=$cross opts=$opts" >>"$wl"
   # Configure from scratch every time, exactly as a new build directory
@@ -463,18 +497,20 @@ _setup_wave() {
   local wipe=""
   [ -f "$bd/build.ninja" ] && wipe="--wipe"
   # shellcheck disable=SC2086
-  ( cd "$PICO" && meson setup $wipe "$bd" "${COMMON[@]}" --cross-file="$cross" $opts ) >>"$wl" 2>&1
+  rm -f "$bd/bench-setup"
+  ( cd "$PICO" && meson setup $wipe "$bd" "${COMMON[@]}" --cross-file="$cross" $opts ) >>"$wl" 2>&1 || return 1
 
   # Bug #269: apply c_args / cpp_args separately so the verifier flag's
   # space survives. The empty-default branch (full_c unset) skips.
-  if [ -n "${full_c:-}" ]; then
+  if [ -n "$full_c" ]; then
     ( cd "$PICO" && meson configure "$bd" \
-        -Dc_args="$full_c" -Dcpp_args="$full_cpp" ) >>"$wl" 2>&1
+        -Dc_args="$full_c" -Dcpp_args="$full_cpp" ) >>"$wl" 2>&1 || return 1
   fi
   if [ -n "$full_link" ]; then
     ( cd "$PICO" && meson configure "$bd" \
-        -Dc_link_args="$full_link" -Dcpp_link_args="$full_cpp_link" ) >>"$wl" 2>&1
+        -Dc_link_args="$full_link" -Dcpp_link_args="$full_cpp_link" ) >>"$wl" 2>&1 || return 1
   fi
+  _setup_stamp "$label" > "$bd/bench-setup"
 }
 
 _scrub_wave() {
@@ -721,7 +757,7 @@ _lit_tally() {
 # --- Self-reinvoke hooks (bash 3.2 compatible; avoids export -f) --------
 # xargs can't see shell functions; re-exec $0 with an internal tag instead.
 case "${1:-}" in
-  _setup_wave|_scrub_wave|_build_wave)
+  _setup_wave|_setup_current|_scrub_wave|_build_wave)
     fn="$1"; shift
     "$fn" "$@"; exit $?
     ;;

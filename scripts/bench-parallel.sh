@@ -509,7 +509,7 @@ _build_wave() {
   # accumulating buffer) so it's O(n) — earlier O(n^2) version stalled
   # on multi-hundred-MB logs.
   failed_n=$(awk '/^==\[ .* build start \]==/ {seen=1; next} seen' "$wl" 2>/dev/null \
-             | grep -c '^FAILED: ' || echo 0)
+             | grep -c '^FAILED: ' || true)
   # Count picolibc test binaries (bug #170): they live under $bd/test,
   # have no `.elf` extension, and are owner-executable. The previous
   # `find -name '*.elf'` returned 0 unconditionally because picolibc
@@ -524,7 +524,7 @@ _build_wave() {
   # per-level summary as a VERIFY=N column + WARN line.
   # Bug #277: scoped to the most recent build wave (see failed_n above).
   verifier_n=$(awk '/^==\[ .* build start \]==/ {seen=1; next} seen' "$wl" 2>/dev/null \
-               | grep -c '\*\*\* Bad machine code:' || echo 0)
+               | grep -c '\*\*\* Bad machine code:' || true)
   printf '%s\t%s\t%s\t%s\n' "$rc" "$failed_n" "$bin_n" "$verifier_n" > "/tmp/bench-parallel-$label.rc"
 }
 

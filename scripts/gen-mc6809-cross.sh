@@ -43,6 +43,23 @@ TEMPLATE=$SCRIPT_DIR/cross-clang-mc6809-unknown-elf.txt.in
 # `clang\24` is a back-reference sed refuses).
 rep() { printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'; }
 
+# put OUTFILE -- standard input becomes OUTFILE, in one step and only when
+# it differs. Several builds set up at once each run this script while the
+# others' meson reads the files: one written in place is empty for a moment,
+# and meson, given an empty cross file, sets the build up for the host
+# compiler without complaint.
+put() {
+	out=$1; tmp=$out.$$.tmp
+	cat > "$tmp"
+	if cmp -s "$tmp" "$out"; then
+		rm -f "$tmp"
+		echo "  kept $out"
+	else
+		mv -f "$tmp" "$out"
+		echo "  wrote $out"
+	fi
+}
+
 # emit OUTFILE EXE_WRAPPER DP_BASE
 emit() {
 	out=$1; wrapper=$2; dp=$3
@@ -52,8 +69,7 @@ emit() {
 	    -e "s|%%EXE_WRAPPER%%|$(rep "$wrapper")|g" \
 	    -e "s|%%TOOLCHAIN_REF%%|$(rep "$LLVM_BIN/clang")|g" \
 	    -e "s|%%DP_BASE%%|$(rep "$dp")|g" \
-	    "$TEMPLATE" > "$out"
-	echo "  wrote $out"
+	    "$TEMPLATE" | put "$out"
 }
 
 echo "gen-mc6809-cross: LLVM_BIN=$LLVM_BIN"
@@ -80,8 +96,7 @@ emit "$SCRIPT_DIR/cross-clang-mc6809-unknown-elf-dp7F.txt" "$PICO/scripts/run-mc
 DECB_TEMPLATE=$SCRIPT_DIR/cross-clang-mc6809-unknown-decb.txt.in
 if [ -f "$DECB_TEMPLATE" ]; then
 	sed -e "s|%%LLVM_BIN%%|$(rep "$LLVM_BIN")|g" \
-	    "$DECB_TEMPLATE" > "$SCRIPT_DIR/cross-clang-mc6809-unknown-decb.txt"
-	echo "  wrote $SCRIPT_DIR/cross-clang-mc6809-unknown-decb.txt"
+	    "$DECB_TEMPLATE" | put "$SCRIPT_DIR/cross-clang-mc6809-unknown-decb.txt"
 fi
 
 # linker script lives in the compiler's resource directory.
@@ -100,6 +115,5 @@ if [ -f "$OS9_TEMPLATE" ]; then
 	    -e "s|%%OS9_FP%%|$(rep "$OS9_FP")|g" \
 	    -e "s|%%TOOLCHAIN_REF%%|$(rep "$LLVM_BIN/clang")|g" \
 	    -e "s|%%OS9_LDS%%|$(rep "$OS9_LDS")|g" \
-	    "$OS9_TEMPLATE" > "$SCRIPT_DIR/cross-clang-mc6809-unknown-os9.txt"
-	echo "  wrote $SCRIPT_DIR/cross-clang-mc6809-unknown-os9.txt"
+	    "$OS9_TEMPLATE" | put "$SCRIPT_DIR/cross-clang-mc6809-unknown-os9.txt"
 fi

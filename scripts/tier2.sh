@@ -14,8 +14,8 @@
 #      libc.a only;
 #   3. gate: libc.a at every level; at the bench levels no verifier hits and
 #      no level with under half the test binaries of the best; libc
-#      compiled again under the machine verifier at O0, O2, Os-hd6309 and
-#      os9-Os (llvm-mc6809's scripts/verify-picolibc.sh, about 45 s);
+#      compiled again under the machine verifier at the levels that
+#      llvm-mc6809's scripts/verify-picolibc.sh picks (five, about 11 s);
 #   4. bench-parallel.sh --skip-build over the bench levels: lit gate,
 #      tests, ledger.
 #

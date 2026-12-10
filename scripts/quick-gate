@@ -18,11 +18,13 @@
 # TAG names the run: a word for the change being tried. A tag is used once,
 # so that a log a note refers to is not written over.
 #
-# With no options after TAG the levels are the widened set: ten benched
+# With no options after TAG the levels are the widened set: twelve benched
 # (the 6809 at -O2, -Og, -Os; the 6309 at -Os; floating point at -Os on
-# both; LTO at -O2, -O3, -Os and -Os with floating point) and libc alone at
-# four more. About five minutes. Options given are passed to tier2.sh in
-# their place, e.g.
+# both; LTO at -O2, -O3, -Os and -Os with floating point; the 6309 with LTO
+# at -Os, and at -Og with floating point) and libc alone at four more.
+# About seven minutes. The two 6309 LTO levels are there because whole-program
+# inlining on the 6309 has twice stopped the compiler where nothing else
+# did. Options given are passed to tier2.sh in their place, e.g.
 #
 #   quick-gate split-early
 #   quick-gate w-only --levels Os-hd6309 --libc-levels O2
@@ -50,7 +52,7 @@ case $tag in
     ;;
 esac
 if [ $# -eq 0 ]; then
-    set -- --levels O2,Og,Os,Os-hd6309,Os-fp,Os-hd6309-fp,O2-lto,O3-lto,Os-lto,Os-lto-fp \
+    set -- --levels O2,Og,Os,Os-hd6309,Os-fp,Os-hd6309-fp,O2-lto,O3-lto,Os-lto,Os-lto-fp,Os-lto-hd6309,Og-lto-hd6309-fp \
         --libc-levels O0,os9-Os,O2-fp,Oz
 fi
 

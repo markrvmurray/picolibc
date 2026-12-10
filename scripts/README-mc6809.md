@@ -117,7 +117,7 @@ run needs no manual step.
 | `test-run-mc6809-os9` | Proves `run-mc6809-os9` finds the one firmware, loads `/J0` where an image needs it, and refuses an image that cannot reach the test disk, using stub tools. Takes seconds. |
 | `test-bench-gates` | Proves the bench's exit status can fail and its one-at-a-time lock works, using a sandboxed copy of the bench and a stub lit. Takes seconds, touches nothing real. |
 | `tier2.sh` | Validate a compiler change: libc.a at every level under the gates, then a bench of four levels, each level built once. `--quick` is the per-change form. Ends with the change in size of every libc function (`libc-fnsize`). |
-| `quick-gate` | `tier2.sh --quick` for a change that is not committed yet: ten benched levels and four libc-only by default, recorded in a ledger of its own (`$MC6809_GATE_DIR`), never the bench ledger. |
+| `quick-gate` | `tier2.sh --quick` for a change that is not committed yet: twelve benched levels and four libc-only by default, recorded in a ledger of its own (`$MC6809_GATE_DIR`), never the bench ledger. |
 | `gate-compare` | Compare the cycles of two `quick-gate` runs level by level: totals, tests faster and slower, and those that moved most. |
 | `gen-mc6809-cross.sh` | Generate the meson cross files from the template for this machine's toolchain location. |
 | `run-mc6809-tests` | The recording test harness (`--record --multi LEVEL:DIR,…`) that `bench-parallel.sh` calls. |
@@ -203,7 +203,7 @@ Run `./scripts/bench-parallel.sh --help` for the full option list.
 ### Lighter modes
 
 A change still in the working tree is tried with `quick-gate`, which keeps
-its results out of the bench ledger (about five minutes):
+its results out of the bench ledger (about seven minutes):
 
 ```sh
 ./scripts/quick-gate before               # the compiler as committed

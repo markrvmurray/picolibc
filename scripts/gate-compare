@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""gate-compare BASE NEW [--slower PCT] [--faster PCT] [--db PATH]
+
+Compare the cycles of two quick-gate runs (scripts/quick-gate), level by
+level.
+
+BASE and NEW are each a quick-gate TAG (its log names the run recorded for
+each level) or a run id: the first of a series of consecutive ids, as the
+gate records them, the lit row first. A tag and an id may be mixed.
+
+For each level present in both: the change in total cycles over the tests
+both ran, how many tests are faster and slower, and the tests that moved by
+at least --slower percent (default 1) or --faster percent (default 2).
+Then the totals over all levels. Tests are matched by name; one that either
+run has no cycles for is left out.
+
+Library sizes are not compared here: each gate log ends with them, against
+the compiler its "libc function sizes:" line names.
+
+The ledger is $MC6809_GATE_DIR/results.sqlite (~/Documents/mc6809-bench/gate
+by default); --db names another, e.g. the bench ledger, where BASE and NEW
+must be run ids.
+"""
+import argparse
+import os
+import re
+import sqlite3
+import sys
+
+GATE_DIR = os.environ.get('MC6809_GATE_DIR', os.path.expanduser('~/Documents/mc6809-bench/gate'))
+OK = ('OK', 'PASS', 'EXPECTEDFAIL', 'SKIP', 'TOOBIG', 'OSLIMIT', 'UNSUPPORTED')
+
+
+def series(db, spec):
+    """{opt_level: run_id} for a tag or a first run id."""
+    if spec.isdigit():
+        first = int(spec)
+        rows = db.execute('select run_id, opt_level, llvm_commit from runs where run_id >= ? order by run_id', (first,)).fetchall()
+        out, commit = {}, None
+        for rid, level, c in rows:
+            if rid != first + len(out) or level in out or (commit is not None and c != commit):
+                break
+            out[level], commit = rid, c
+        return out
+    log = os.path.join(GATE_DIR, 'logs', f'tier2.{spec}.log')
+    if not os.path.exists(log):
+        sys.exit(f'gate-compare: no log {log}')
+    out = {}
+    for line in open(log, errors='replace'):
+        m = re.match(r'\s*\[([\w-]+)\] recorded run_id=(\d+)', line)
+        if m:
+            out[m.group(1)] = int(m.group(2))
+    if not out:
+        sys.exit(f'gate-compare: {log} records no runs')
+    return out
+
+
+def cycles(db, rid):
+    return {t: c for t, c in db.execute('select test_name, cycles from results where run_id = ? and cycles is not null', (rid,))}
+
+
+def short(name):
+    return name.split(':')[-1].replace('test-', '', 1)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('base')
+    ap.add_argument('new')
+    ap.add_argument('--slower', type=float, default=1.0)
+    ap.add_argument('--faster', type=float, default=2.0)
+    ap.add_argument('--db', default=os.path.join(GATE_DIR, 'results.sqlite'))
+    a = ap.parse_args()
+    if not os.path.exists(a.db):
+        sys.exit(f'gate-compare: no ledger {a.db}')
+    db = sqlite3.connect(f'file:{a.db}?mode=ro', uri=True)
+    base, new = series(db, a.base), series(db, a.new)
+    levels = [lv for lv in new if lv in base]
+    if not levels:
+        sys.exit('gate-compare: the two runs share no level')
+    for spec, s in ((a.base, base), (a.new, new)):
+        ids = sorted(s.values())
+        commit = db.execute('select llvm_commit from runs where run_id = ?', (ids[-1],)).fetchone()[0]
+        bad = db.execute(f"select status, count(*) from results where run_id between ? and ? and status not in ({','.join('?' * len(OK))}) group by status", (ids[0], ids[-1], *OK)).fetchall()
+        print(f"{spec}: runs {ids[0]}-{ids[-1]}, compiler {commit}" + (f", not ok: {dict(bad)}" if bad else ''))
+    runs = faster = slower = 0
+    for lv in levels:
+        if lv == 'lit':
+            continue
+        o, n = cycles(db, base[lv]), cycles(db, new[lv])
+        both = [t for t in n if t in o and o[t]]
+        if not both:
+            continue
+        f = [t for t in both if n[t] < o[t]]
+        s = [t for t in both if n[t] > o[t]]
+        runs, faster, slower = runs + len(both), faster + len(f), slower + len(s)
+        pct = lambda t: 100.0 * (n[t] / o[t] - 1)
+        up = sorted(((pct(t), short(t)) for t in s if pct(t) >= a.slower - 0.05), reverse=True)
+        down = sorted((pct(t), short(t)) for t in f if -pct(t) >= a.faster - 0.05)
+        total = 100.0 * (sum(n[t] for t in both) / sum(o[t] for t in both) - 1)
+        print(f"{lv:20} {total:+.3f}%  {len(both)} tests, {len(f)} faster, {len(s)} slower")
+        for label, moved in (('slower', up), ('faster', down)):
+            if moved:
+                print(f"{'':20}   {label}: " + ', '.join(f"{name} {p:+.1f}%" for p, name in moved))
+    print(f"all levels: {runs} runs, {faster} faster, {slower} slower")
+
+
+if __name__ == '__main__':
+    main()

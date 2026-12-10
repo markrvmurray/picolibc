@@ -1,0 +1,74 @@
+#!/bin/bash
+# quick-gate TAG [tier2.sh options] — try a compiler change that is not
+# committed yet, without touching the bench ledger.
+#
+# Runs `tier2.sh --quick` with its results, its libc function sizes and its
+# log kept apart from the full benches':
+#
+#   $MC6809_GATE_DIR/results.sqlite    the gate's own ledger (same schema)
+#   $MC6809_GATE_DIR/fnsize/           libc function sizes per compiler
+#   $MC6809_GATE_DIR/logs/tier2.TAG.log
+#
+# MC6809_GATE_DIR defaults to ~/Documents/mc6809-bench/gate. The bench
+# ledger (~/Documents/mc6809-bench/results.sqlite) holds one row per level
+# per full bench of a committed compiler; a gate run is of whatever is in
+# the working tree, stamped `HASH+dirty`, and there are dozens a day. Kept
+# in one ledger they would be every level's "previous run".
+#
+# TAG names the run: a word for the change being tried. A tag is used once,
+# so that a log a note refers to is not written over.
+#
+# With no options after TAG the levels are the widened set: ten benched
+# (the 6809 at -O2, -Og, -Os; the 6309 at -Os; floating point at -Os on
+# both; LTO at -O2, -O3, -Os and -Os with floating point) and libc alone at
+# four more. About five minutes. Options given are passed to tier2.sh in
+# their place, e.g.
+#
+#   quick-gate split-early
+#   quick-gate w-only --levels Os-hd6309 --libc-levels O2
+#
+# Prints the run recorded for each level, any failed gate, and what the
+# change did to the library's size at each level built; the log's own line
+# "libc function sizes: A, against B" says what the sizes are against.
+# Compare two runs' cycles with scripts/gate-compare.
+#
+# Exit status is tier2.sh's.
+
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+
+if [ $# -lt 1 ] || [ "${1#-}" != "$1" ]; then
+    sed -n '2,/^$/s/^# \{0,1\}//p' "$0"
+    exit 2
+fi
+tag=$1
+shift
+case $tag in
+*[!A-Za-z0-9._-]*)
+    echo "quick-gate: TAG may hold letters, digits, '.', '_' and '-' only" >&2
+    exit 2
+    ;;
+esac
+if [ $# -eq 0 ]; then
+    set -- --levels O2,Og,Os,Os-hd6309,Os-fp,Os-hd6309-fp,O2-lto,O3-lto,Os-lto,Os-lto-fp \
+        --libc-levels O0,os9-Os,O2-fp,Oz
+fi
+
+dir=${MC6809_GATE_DIR:-$HOME/Documents/mc6809-bench/gate}
+db=$dir/results.sqlite
+log=$dir/logs/tier2.$tag.log
+mkdir -p "$dir/logs" "$dir/fnsize" || exit 1
+if [ -e "$log" ]; then
+    echo "quick-gate: $log exists; choose another TAG" >&2
+    exit 2
+fi
+if [ ! -f "$db" ]; then
+    "$here/create-bench-db.sh" "$db" || exit 1
+fi
+
+MC6809_BENCH_DB=$db FNSIZE_STORE=$dir/fnsize "$here/tier2.sh" --quick "$@" > "$log" 2>&1
+rc=$?
+echo "quick-gate $tag: rc=$rc, log $log"
+grep -E "recorded run_id|GATE" "$log" | cut -c1-160
+grep -E "^libc function sizes:|^  [A-Za-z0-9-]+: (text|identical)" "$log"
+exit $rc

@@ -64,6 +64,7 @@ nothing assumes a home-directory path.
 | `USIM09BATCH`       | `$USIM/usim09batch`                             | the simulator binary |
 | `MAME_RUNNER`       | `$PICO/../mame/run-mc6809-mame`                 | MAME llvm6309 wrapper (HD6309 only) |
 | `MC6809_BENCH_DB`   | `~/Documents/mc6809-bench/results.sqlite`       | bench results ledger |
+| `MC6809_GATE_DIR`   | `~/Documents/mc6809-bench/gate`                 | where `quick-gate` keeps its own ledger, libc function sizes and logs |
 | `MC6809_TOOLCHAIN`  | unset                                           | an installed bundle to use instead of a build tree (its `bin/` becomes `LLVM_BIN`); the ledger then records the commit its `clang` reports, and no build tree's builtins are touched |
 | `BENCH_HD6309_BACKEND` | `usim`                                       | `mame` runs the 6309 levels on MAME |
 | `NITROS9_USIM09PT`  | `usim09pt` on the PATH                          | the simulator NitrOS-9 boots on |
@@ -115,6 +116,9 @@ run needs no manual step.
 | `bench-parallel.sh` | **Top-level orchestrator.** Per level: `meson setup` → scrub stale `*.c.o` → `ninja -k 0` build → one shared parallel test pool → record to the ledger. |
 | `test-run-mc6809-os9` | Proves `run-mc6809-os9` finds the one firmware, loads `/J0` where an image needs it, and refuses an image that cannot reach the test disk, using stub tools. Takes seconds. |
 | `test-bench-gates` | Proves the bench's exit status can fail and its one-at-a-time lock works, using a sandboxed copy of the bench and a stub lit. Takes seconds, touches nothing real. |
+| `tier2.sh` | Validate a compiler change: libc.a at every level under the gates, then a bench of four levels, each level built once. `--quick` is the per-change form. Ends with the change in size of every libc function (`libc-fnsize`). |
+| `quick-gate` | `tier2.sh --quick` for a change that is not committed yet: ten benched levels and four libc-only by default, recorded in a ledger of its own (`$MC6809_GATE_DIR`), never the bench ledger. |
+| `gate-compare` | Compare the cycles of two `quick-gate` runs level by level: totals, tests faster and slower, and those that moved most. |
 | `gen-mc6809-cross.sh` | Generate the meson cross files from the template for this machine's toolchain location. |
 | `run-mc6809-tests` | The recording test harness (`--record --multi LEVEL:DIR,…`) that `bench-parallel.sh` calls. |
 | `run-mc6809-tests-local` | Lightweight local variant that sets the tool env vars and runs the harness. |
@@ -197,6 +201,16 @@ With the default sibling layout no environment setup is needed, and with no
 Run `./scripts/bench-parallel.sh --help` for the full option list.
 
 ### Lighter modes
+
+A change still in the working tree is tried with `quick-gate`, which keeps
+its results out of the bench ledger (about five minutes):
+
+```sh
+./scripts/quick-gate before               # the compiler as committed
+#   ... rebuild the compiler with the change ...
+./scripts/quick-gate split-early          # a tag of your own, used once
+./scripts/gate-compare before split-early
+```
 
 ```sh
 # one test, one level (~seconds) — reuses existing binaries

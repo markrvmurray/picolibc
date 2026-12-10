@@ -119,6 +119,9 @@ run needs no manual step.
 | `tier2.sh` | Validate a compiler change: libc.a at every level under the gates, then a bench of four levels, each level built once. `--quick` is the per-change form. Ends with the change in size of every libc function (`libc-fnsize`). |
 | `quick-gate` | `tier2.sh --quick` for a change that is not committed yet: twelve benched levels and four libc-only by default, recorded in a ledger of its own (`$MC6809_GATE_DIR`), never the bench ledger. |
 | `gate-compare` | Compare the cycles of two `quick-gate` runs level by level: totals, tests faster and slower, and those that moved most. |
+| `debug-info-sweep` | Compile every C file of the library at the levels named with `-g` and with `-g0` and report those whose code differs (there must be none). About a minute a level; uses the levels' build directories without changing them. |
+| `debug-info-compare` | The same for one compile command; what `debug-info-sweep` runs for each file. |
+| `first-differing-pass` | Given two `-print-after-all` dumps of one file (say with and without `-g`), the first pass after which they differ, debug records and register numbers apart. |
 | `gen-mc6809-cross.sh` | Generate the meson cross files from the template for this machine's toolchain location. |
 | `run-mc6809-tests` | The recording test harness (`--record --multi LEVEL:DIR,…`) that `bench-parallel.sh` calls. |
 | `run-mc6809-tests-local` | Lightweight local variant that sets the tool env vars and runs the harness. |

@@ -1,0 +1,36 @@
+#!/bin/bash
+# debug-info-compare "<compile command>" [BUILDDIR]
+# Compile one library file with the command's own flags and -g, and again
+# with -g0, and print "OBJECT instructions-with-g instructions-without"
+# when the instructions differ. Debug information must never change the
+# code. A compile that fails is reported; no output means no difference.
+# debug-info-sweep runs this over every C file of a level's library.
+#
+# The two listings are left in
+# ${DEBUG_INFO_COMPARE_DIR:-$TMPDIR/debug-info-compare}. Which pass is
+# responsible: first-differing-pass on -print-after-all dumps of the two
+# compiles (clang ... -g -mllvm -print-after-all 2> A.dump).
+cmd="$1"
+bd=${2:-${DEBUG_INFO_COMPARE_BUILDDIR:-$(cd "$(dirname "$0")/.." && pwd)/builddir-mc6809-Os}}
+o=$(echo "$cmd" | grep -o " -o [^ ]*\.o " | awk '{print $2}')
+# The whole path names the scratch files: libc.a and libm.a each compile the
+# maths sources, to objects of one name, and the sweep runs in parallel.
+n=${o//\//_}
+D=${DEBUG_INFO_COMPARE_DIR:-${TMPDIR:-/tmp}/debug-info-compare}
+mkdir -p "$D"
+cl() { grep -a -v "^\s*\.\(loc\|file\|cfi\|ident\|section\|Ltmp\|L[a-z_]*[0-9]* *=\)" | grep -a -v "^\.Ltmp\|^\s*;\|^\s*\.\(byte\|short\|long\|ascii\|asciz\|quad\|word\|zero\|p2align\)" | sed 's/;.*//'; }
+cd "$bd" || exit 1
+# A compile that fails leaves nothing to compare: say so, never "the same".
+for g in g g0; do
+  bash -c "${cmd/ -o $o / -o $D/$n.$g.raw -S -$g }" 2>/dev/null || { echo "$n COMPILE-FAILED (-$g)"; exit 0; }
+  cl < "$D/$n.$g.raw" > "$D/$n.$g.s"
+  rm -f "$D/$n.$g.raw"
+done
+a=$(grep -a -c "^\s[a-z]" "$D/$n.g.s")
+b=$(grep -a -c "^\s[a-z]" "$D/$n.g0.s")
+# Through files, not process substitution: under a parallel sweep bash
+# sometimes loses the descriptor ("Bad file descriptor") and diff fails.
+grep -a "^\s[a-z]" "$D/$n.g.s" | grep -a -v "^\s\." > "$D/$n.g.code"
+grep -a "^\s[a-z]" "$D/$n.g0.s" | grep -a -v "^\s\." > "$D/$n.g0.code"
+cmp -s "$D/$n.g.code" "$D/$n.g0.code" || echo "$n $a $b"
+rm -f "$D/$n.g.code" "$D/$n.g0.code"

@@ -1,0 +1,29 @@
+#!/bin/bash
+# debug-info-sweep LEVEL... : compile every C file of the C library at each
+# level with -g and with -g0 and report the files whose code differs.
+# Debug information must not change the code.
+#
+# Uses each level's configured build directory (builddir-mc6809-LEVEL) for
+# its compile commands; nothing in it is rebuilt or written. About a minute
+# a level, two with floating point. LTO levels compile to bitcode and show
+# nothing: leave them out. Exit status 1 if any file differs or fails to
+# compile, and the listings of those that did are kept.
+#   scripts/debug-info-sweep O0 O2 Og Os Oz Os-hd6309-fp os9-Os
+here=$(cd "$(dirname "$0")" && pwd)
+pico=$(cd "$here/.." && pwd)
+jobs=${DEBUG_INFO_SWEEP_JOBS:-14}
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/debug-info-sweep.XXXXXX")
+bad=0
+for L in "$@"; do
+  bd=$pico/builddir-mc6809-$L
+  [ -f "$bd/build.ninja" ] || { echo "$L: no build directory $bd"; bad=1; continue; }
+  (cd "$bd" && ninja -t commands 2>/dev/null | grep -- " -c " | grep " -o lib[cm]\.a\.p/" | grep -v "\.S\.o ") > "$tmp/$L.cmds"
+  export DEBUG_INFO_COMPARE_BUILDDIR=$bd DEBUG_INFO_COMPARE_DIR=$tmp/$L
+  tr '\n' '\0' < "$tmp/$L.cmds" | xargs -0 -P "$jobs" -n 1 "$here/debug-info-compare" > "$tmp/$L.out" 2>&1
+  n=$(grep -c "" "$tmp/$L.out")
+  echo "$L: $(grep -c "" "$tmp/$L.cmds") files, differ or failed: $n"
+  [ "$n" -eq 0 ] || { bad=1; sed 's/^/  /' "$tmp/$L.out" | cut -c1-100; }
+  rm -rf "$tmp/$L"
+done
+[ "$bad" -eq 0 ] && rm -rf "$tmp" || echo "kept: $tmp"
+exit $bad

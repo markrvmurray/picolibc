@@ -79,6 +79,11 @@ if enable_native_tests
   ]
 endif
 
+# The OS-9 layer's time functions, against the system's own clock.
+if has_os_os9
+  tests += ['test-os9-clock']
+endif
+
 if has_os_posix
   tests += [
     'test-alarm',

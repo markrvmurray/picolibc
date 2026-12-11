@@ -109,11 +109,8 @@ if stdio_float
     'test-strftime',
     'test-time2',
   ]
-  # test-time calls every function <time.h> declares. The OS-9 layer has
-  # no times (so no clock) and none of the clock_* functions.
-  if not has_os_os9
-    tests += ['test-time']
-  endif
+  # test-time calls every function <time.h> declares.
+  tests += ['test-time']
 endif
 
 # test-math-generic calls the classification functions behind <math.h>'s

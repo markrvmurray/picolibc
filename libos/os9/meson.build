@@ -53,6 +53,10 @@ picolibc_os9_ld = files(os9_lds)[0]
 srcs_os9 = [
   'access.c',
   'chdir.c',
+  'clock_getres.c',
+  'clock_gettime.c',
+  'clock_nanosleep.c',
+  'clock_settime.c',
   'close.c',
   'dirent.c',
   'errno.c',
@@ -66,6 +70,7 @@ srcs_os9 = [
   'kill.c',
   'lseek.c',
   'mkdir.c',
+  'nanosleep.c',
   'os9-dir.c',
   'open.c',
   'read.c',
@@ -83,6 +88,7 @@ srcs_os9 = [
 srcs_os9_fake = [
   '../semihost/fake/fake_getrlimit.c',
   '../semihost/fake/fake_setrlimit.c',
+  '../semihost/fake/fake_times.c',
 ]
 
 # From the fallback library, which is not folded into libc when an OS library

@@ -45,6 +45,10 @@ tests_mc6809_dp = [
   # returned, at every overflow edge: what a compare with zero may be left
   # out after, and what a shorter test may stand in for.
   'test-compare-zero',
+  # A long and a long long shifted by a constant the compiler works out in
+  # line (one bit, or a whole number of bytes), against the same shift by
+  # an amount it cannot see, which the library does.
+  'test-wide-shift',
 ]
 
 # The vector table belongs to the bare-metal start-up code. An OS-9 module

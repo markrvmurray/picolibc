@@ -1165,6 +1165,68 @@ def prior_cycles(db_path, opt_level):
         conn.close()
 
 
+def prior_seconds(db_path, opt_level):
+    """Map ledger test name -> wall seconds in the level's last run, for
+    deciding which tests are short enough to share a `meson test` call."""
+    if not Path(db_path).exists() or opt_level is None:
+        return {}
+    conn = sqlite3.connect(str(db_path), timeout=SQLITE_BUSY_TIMEOUT_SECONDS)
+    conn.execute(
+        f"PRAGMA busy_timeout={int(SQLITE_BUSY_TIMEOUT_SECONDS * 1000)}"
+    )
+    try:
+        cur = conn.execute(
+            "SELECT test_name, wall_seconds FROM results "
+            "WHERE run_id = (SELECT MAX(run_id) FROM runs "
+            "                WHERE opt_level = ?) "
+            "AND wall_seconds IS NOT NULL",
+            (opt_level,),
+        )
+        return dict(cur.fetchall())
+    finally:
+        conn.close()
+
+
+# A test that took under BATCH_UNDER_SECONDS last time, at the default cap,
+# shares one `meson test` call with others from its level: meson's own start
+# costs about 0.15 s a call (0.27 s under a loaded pool), more than most of
+# these tests run. A batch is closed at BATCH_SECONDS of prior wall time or
+# BATCH_MAX tests, so that the pool still has many units to balance.
+BATCH_UNDER_SECONDS = float(os.environ.get("MC6809_BATCH_UNDER", "1.0"))
+BATCH_SECONDS = float(os.environ.get("MC6809_BATCH_SECONDS", "3.0"))
+BATCH_MAX = int(os.environ.get("MC6809_BATCH_MAX", "24"))
+
+
+def run_test_batch(names, logbase, builddir):
+    """Run several tests of one builddir in one `meson test` call, one at a
+    time (`--num-processes 1`), all at the default cap. Returns a dict of
+    bare test name -> parsed result; a test meson did not report is absent
+    (the caller runs it alone)."""
+    env = os.environ.copy()
+    env["USIM_TIMEOUT"] = str(int(os.environ.get("USIM_TIMEOUT",
+                                                 DEFAULT_USIM_TIMEOUT)))
+    cmd = [
+        "meson", "test",
+        "-C", builddir,
+        "--no-rebuild",
+        "--num-processes", "1",
+        "--logbase", logbase,
+        "--print-errorlogs",
+        "-q",
+        "-t", os.environ.get("MESON_TIMEOUT_MULTIPLIER", "10"),
+        "--",
+        *names,
+    ]
+    subprocess.run(cmd, env=env, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL)
+    log = f"{builddir}/meson-logs/{logbase}.json"
+    got = {}
+    if os.path.exists(log):
+        for r in parse_meson_log(log):
+            got[_bare_test_name(r[0])] = r
+    return got
+
+
 def run_multi(args):
     """Multi-builddir mode: one shared parallel pool across all (level,
     test) pairs.
@@ -1291,16 +1353,40 @@ def run_multi(args):
               file=sys.stderr)
         return 1
 
-    # LPT (longest processing time first) ordering across the union.
-    # Each level's prior cycles map is independent so a slow test at
-    # one level doesn't artificially front-load workers for another.
-    if args.jobs > 1:
-        prior_by_lvl = {lvl: prior_cycles(args.db, lvl)
-                        for lvl, _ in pairs}
-        queue.sort(
-            key=lambda t: prior_by_lvl[t["_level"]].get(t["name"], 0),
-            reverse=True,
-        )
+    # Units of work: short tests of one level share a `meson test` call
+    # (see BATCH_UNDER_SECONDS); a long one, one with its own cap, or one
+    # with no time recorded runs alone. Units are run longest first (by
+    # the level's last recorded wall time, looked up under the name the
+    # ledger keeps), so the long tests start at once rather than when
+    # their level's turn comes. A test with no time recorded counts as
+    # long: it may be.
+    secs_by_lvl = {lvl: prior_seconds(args.db, lvl) for lvl, _ in pairs}
+    units = []  # (weight seconds, [tests])
+    batchable = {}
+    for t in queue:
+        secs = secs_by_lvl[t["_level"]].get(_ledger_name(t))
+        t["_secs"] = secs
+        if (secs is not None and secs < BATCH_UNDER_SECONDS and
+                t["name"] not in SLOW_CAPS and BATCH_MAX > 1):
+            batchable.setdefault(t["_level"], []).append(t)
+        else:
+            units.append((float("inf") if secs is None else secs, [t]))
+    for lvl, ts in batchable.items():
+        ts.sort(key=lambda t: t["_secs"], reverse=True)
+        batch, total = [], 0.0
+        for t in ts:
+            batch.append(t)
+            total += t["_secs"]
+            if total >= BATCH_SECONDS or len(batch) >= BATCH_MAX:
+                units.append((total, batch))
+                batch, total = [], 0.0
+        if batch:
+            units.append((total, batch))
+    units.sort(key=lambda u: u[0], reverse=True)
+    n_batched = sum(len(u[1]) for u in units if len(u[1]) > 1)
+    print(f"{len(queue)} tests in {len(units)} meson calls "
+          f"({n_batched} tests shared {sum(1 for u in units if len(u[1]) > 1)} "
+          f"calls)", flush=True)
 
     conn = None
     run_ids = {}
@@ -1368,6 +1454,25 @@ def run_multi(args):
         safe = re.sub(r"[^A-Za-z0-9._-]", "_", name)
         logbase = f"{LOGBASE}-{lvl}-{safe}"
         parsed = run_single_test(name, logbase, builddir=bd)
+        return classify(t, parsed)
+
+    def execute_unit(unit):
+        if len(unit) == 1:
+            return [execute(unit[0])]
+        lvl = unit[0]["_level"]
+        bd = unit[0]["_builddir"]
+        safe = re.sub(r"[^A-Za-z0-9._-]", "_", unit[0]["name"])
+        got = run_test_batch([t["name"] for t in unit],
+                             f"{LOGBASE}-{lvl}-batch-{safe}", bd)
+        # One meson did not report (it stopped part way, say) is run
+        # alone, as it would have been.
+        return [classify(t, got[t["name"]]) if t["name"] in got
+                else execute(t) for t in unit]
+
+    def classify(t, parsed):
+        name = t["name"]
+        lvl = t["_level"]
+        bd = t["_builddir"]
         if parsed is None:
             parsed = (name, "ERROR", -1, "", "", 0.0, None, None)
         pname, result, rc, out, err, dur, cycles, tb = parsed
@@ -1415,14 +1520,20 @@ def run_multi(args):
                               cycles, rec_lvl, tb)
 
     try:
+        done = 0
         if args.jobs == 1:
-            for i, t in enumerate(queue, 1):
-                record(execute(t), i, len(queue))
+            for _, unit in units:
+                for lp in execute_unit(unit):
+                    done += 1
+                    record(lp, done, len(queue))
         else:
             with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-                futures = [pool.submit(execute, t) for t in queue]
-                for i, fut in enumerate(as_completed(futures), 1):
-                    record(fut.result(), i, len(queue))
+                futures = [pool.submit(execute_unit, unit)
+                           for _, unit in units]
+                for fut in as_completed(futures):
+                    for lp in fut.result():
+                        done += 1
+                        record(lp, done, len(queue))
     finally:
         ftally.write("-" * 50 + "\n")
         per_level = {lvl: Counter() for lvl, _ in pairs}
@@ -1674,7 +1785,7 @@ def main():
     # tail of the run. Unknown tests sort last (cycles default 0).
     if args.jobs > 1:
         prior = prior_cycles(args.db, args.opt_level)
-        tests.sort(key=lambda t: prior.get(t["name"], 0), reverse=True)
+        tests.sort(key=lambda t: prior.get(_ledger_name(t), 0), reverse=True)
 
     conn, run_id = (None, None)
     if args.record:

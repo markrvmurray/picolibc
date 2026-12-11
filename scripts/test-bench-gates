@@ -241,20 +241,26 @@ cat > "$pico/scripts/run-mc6809-tests" <<'EOF'
 #!/bin/bash
 while [ $# -gt 0 ]; do
   [ "$1" = --multi ] && { level=${2%%:*}; break; }
+  [ "$1" = --opt-level ] && { level=$2; break; }
   shift
 done
-run_id=$(sqlite3 "$MC6809_BENCH_DB" "INSERT INTO runs (timestamp, opt_level)
+# The OS-9 levels' harnesses run at once: wait for the ledger, as the real one does.
+sqlite() { sqlite3 -cmd ".timeout 30000" "$@"; }
+run_id=$(sqlite "$MC6809_BENCH_DB" "INSERT INTO runs (timestamp, opt_level)
   VALUES ('now', '$level'); SELECT last_insert_rowid();")
 n=0
 for status in OK $STUB_TALLY; do
   n=$((n + 1))
-  sqlite3 "$MC6809_BENCH_DB" "INSERT INTO results (run_id, test_name, suite, status, opt_level)
+  sqlite "$MC6809_BENCH_DB" "INSERT INTO results (run_id, test_name, suite, status, opt_level)
     VALUES ($run_id, 'test$n', 'stub', '$status', '$level');"
 done
+[ "$level" = "${STUB_FAIL_LEVEL:-}" ] && exit 3
 exit "${STUB_TALLY_RC:-0}"
 EOF
-mkdir -p "$pico/builddir-mc6809-gate-test"
-: > "$pico/builddir-mc6809-gate-test/build.ninja"
+for d in gate-test os9-Os os9-Os-fp os9-Os-hd6309; do
+  mkdir -p "$pico/builddir-mc6809-$d"
+  : > "$pico/builddir-mc6809-$d/build.ninja"
+done
 bench_out=$work/tally.out
 
 tally_case() { # NAME STATUSES WANTED_RC [TEXT] [BENCH_ARGS...]
@@ -281,6 +287,22 @@ tally_case "an earlier bench's FAIL does not count" ""      0
 
 STUB_LIT_MODE=pass STUB_TALLY="" STUB_TALLY_RC=3 run_bench
 check "a harness that fails" 1 "the tally harness exited 3" $?
+
+# The OS-9 levels are tallied side by side, each by its own harness.
+os9_levels=gate-test,os9-Os,os9-Os-fp,os9-Os-hd6309
+STUB_LIT_MODE=pass STUB_TALLY="" run_bench --levels $os9_levels
+check "the OS-9 levels side by side" 0 "side by side" $?
+before=$(sqlite3 "$work/ledger.sqlite" "SELECT MAX(run_id) FROM runs")
+STUB_LIT_MODE=pass STUB_TALLY="" STUB_FAIL_LEVEL=os9-Os-fp run_bench --levels $os9_levels
+check "one OS-9 level's harness fails" 1 "the os9-Os-fp tally harness exited 3" $?
+n=$(sqlite3 "$work/ledger.sqlite" "SELECT COUNT(*) FROM runs
+  WHERE run_id > $before AND opt_level IN ('os9-Os', 'os9-Os-hd6309')")
+[ "$n" = 2 ]
+check "the other OS-9 levels are still recorded" 0 "" $?
+STUB_LIT_MODE=pass STUB_TALLY="FAIL" run_bench --levels $os9_levels
+check "a FAIL at an OS-9 level is counted" 1 "os9-Os-hd6309 had 1 FAIL" $?
+STUB_LIT_MODE=pass STUB_TALLY="" run_bench
+check "the FAILs above are behind us" 0 "" $?
 
 # --- A test that passed the time before ---------------------------------------
 

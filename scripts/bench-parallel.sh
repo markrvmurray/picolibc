@@ -1066,31 +1066,58 @@ if [ $skip_tally -eq 0 ]; then
     echo "==[ $(ts) tally pool done ]==" | tee -a "$LOG"
   fi
 
-  # OS-9 levels, one at a time.  --include-fake-fs because the tests those
-  # cover need a real filesystem, which is exactly what OS-9 has and the
-  # semihost layer does not.  No cycles: a NitrOS-9 boot is most of what a
-  # run costs, so a cycle count here would be measuring the operating
-  # system, not the program (see the note in run-mc6809-tests).
-  for entry in ${os9_levels:-}; do
-    lvl="${entry%%:*}"; bd="${entry#*:}"
-    case "$lvl" in
-      os9-Os) n9level=1 ;;
-      *)      n9level=2 ;;
-    esac
-    case "$lvl" in
-      *-hd6309*) n9cpu=6309 ;;
-      *)         n9cpu=6809 ;;
-    esac
-    tests_arg="";  [ -n "$tests_filter" ] && tests_arg="--tests $tests_filter"
-    echo "==[ $(ts) tally $lvl (NitrOS-9 Level $n9level on the $n9cpu, --jobs $test_jobs) ]==" \
+  # OS-9 levels, side by side: each boots its own NitrOS-9, chosen by an
+  # environment variable, so they cannot share the pool above, but nothing
+  # stops them sharing the machine. The jobs are divided between them; each
+  # writes its own log and tally files, added to this log in level order
+  # once all have finished. --include-fake-fs because the tests those cover
+  # need a real filesystem, which is exactly what OS-9 has and the semihost
+  # layer does not.  No cycles: a NitrOS-9 boot is most of what a run costs,
+  # so a cycle count here would be measuring the operating system, not the
+  # program (see the note in run-mc6809-tests).
+  os9_entries=( ${os9_levels:-} )
+  if [ ${#os9_entries[@]} -gt 0 ]; then
+    os9_jobs=$(( (test_jobs + ${#os9_entries[@]} - 1) / ${#os9_entries[@]} ))
+    echo "==[ $(ts) tally OS-9 levels ${os9_levels} side by side, --jobs $os9_jobs each ]==" \
       | tee -a "$LOG"
-    MC6809_BENCH_DB="$DB" NITROS9_LEVEL="$n9level" NITROS9_CPU="$n9cpu" PICOLIBC_BUILDDIR="$bd" \
-      "$PICO/scripts/run-mc6809-tests" \
-        --record --jobs "$test_jobs" --opt-level "$lvl" --include-fake-fs \
-        $tests_arg 2>&1 | tee -a "$LOG"
-    harness_rc=${PIPESTATUS[0]}
-    [ "$harness_rc" -eq 0 ] || _gate_fail "the $lvl tally harness exited $harness_rc"
-  done
+    # Beside this run's log: a second bench-parallel (the gate self-test's
+    # sandbox) must not write over them.
+    os9_dir="${LOG%.log}-os9"
+    mkdir -p "$os9_dir"
+    os9_pids=""
+    for entry in "${os9_entries[@]}"; do
+      lvl="${entry%%:*}"; bd="${entry#*:}"
+      case "$lvl" in
+        os9-Os) n9level=1 ;;
+        *)      n9level=2 ;;
+      esac
+      case "$lvl" in
+        *-hd6309*) n9cpu=6309 ;;
+        *)         n9cpu=6809 ;;
+      esac
+      tests_arg="";  [ -n "$tests_filter" ] && tests_arg="--tests $tests_filter"
+      (
+        echo "==[ $(ts) tally $lvl (NitrOS-9 Level $n9level on the $n9cpu, --jobs $os9_jobs) ]=="
+        MC6809_BENCH_DB="$DB" NITROS9_LEVEL="$n9level" NITROS9_CPU="$n9cpu" PICOLIBC_BUILDDIR="$bd" \
+          MC6809_TALLY_OUT="/tmp/picolibc-results-$lvl.txt" \
+          MC6809_TALLY_FAILLOG="/tmp/picolibc-failures-$lvl.log" \
+          "$PICO/scripts/run-mc6809-tests" \
+            --record --jobs "$os9_jobs" --opt-level "$lvl" --include-fake-fs \
+            $tests_arg
+        echo "$?" > "$os9_dir/$lvl.tally-rc"
+        echo "==[ $(ts) tally $lvl done ]=="
+      ) > "$os9_dir/$lvl.tally.log" 2>&1 &
+      os9_pids="$os9_pids $!"
+    done
+    wait $os9_pids
+    for entry in "${os9_entries[@]}"; do
+      lvl="${entry%%:*}"
+      cat "$os9_dir/$lvl.tally.log" | tee -a "$LOG"
+      harness_rc=$(cat "$os9_dir/$lvl.tally-rc" 2>/dev/null || echo 1)
+      [ "$harness_rc" -eq 0 ] || _gate_fail "the $lvl tally harness exited $harness_rc"
+    done
+    echo "==[ $(ts) tally OS-9 levels done ]==" | tee -a "$LOG"
+  fi
 fi
 
 echo "==[ $(ts) bench-parallel END ]==" | tee -a "$LOG"

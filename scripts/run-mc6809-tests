@@ -69,8 +69,10 @@ BUILDDIR = os.environ.get("PICOLIBC_BUILDDIR", f"{REPO}/builddir-mc6809")
 os.environ.setdefault("LLVM_DISABLE_CRASH_REPORT", "1")
 os.environ.setdefault("LLVM_SYMBOLIZER_PATH", "/dev/null")
 
-OUT     = "/tmp/picolibc-results.txt"
-FAILLOG = "/tmp/picolibc-failures.log"
+# Per run, so that levels tallied at the same time (the OS-9 ones, by
+# bench-parallel.sh) do not write over each other's.
+OUT     = os.environ.get("MC6809_TALLY_OUT", "/tmp/picolibc-results.txt")
+FAILLOG = os.environ.get("MC6809_TALLY_FAILLOG", "/tmp/picolibc-failures.log")
 LOGBASE = "mc6809-tally"
 
 DEFAULT_DB = Path.home() / "Documents" / "mc6809-bench" / "results.sqlite"
@@ -492,37 +494,47 @@ def _os9_cmd_name(name, taken):
     return cand
 
 
-def run_os9_batches(tests, builddir, size, jobs=1, verbose=True):
-    """Run `tests` in groups, one boot per group, `jobs` groups at a time.
+# A test that took this long at its level's last run gets a boot to itself
+# and starts first: in a group it holds the whole group up, and at the end
+# of the queue it is a tail the pool waits on (test-fread-fwrite, 76 s).
+OS9_ALONE_SECONDS = float(os.environ.get("MC6809_OS9_ALONE_SECONDS", "10"))
 
-    Returns {test_name: (rc, output)} for every program that ran between its
-    own echoed command line and its own end marker.  A boot that stopped
-    early simply reports fewer of them -- the marker is printed by the shell
-    after the program exits, so a record that has one is complete -- and the
-    caller runs whatever is missing the ordinary way."""
-    runner = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                          "run-mc6809-os9")
-    if not os.path.exists(runner):
-        return {}
-    wrapper_args = _os9_wrapper_args(builddir)
-    fp = os.environ.get("MC6809_FP_MODULE") or _os9_fp_module(builddir)
-    if fp and "--fp-module" not in wrapper_args:
-        wrapper_args += ["--fp-module", fp]
-    # A slow program would hold up everything sharing its boot, and the
-    # harness already knows which those are: they keep a boot to themselves.
-    # A batch runs each program by name with nothing after it, so a test that
-    # meson gives arguments to would quietly run without them.
+
+def os9_batch_groups(tests, size, alone=()):
+    """Deal the tests that can share a boot into groups of about SIZE.
+
+    A slow program would hold up everything sharing its boot, and the
+    harness already knows which those are: they keep a boot to themselves,
+    as do the ones in ALONE.  A batch runs each program by name with nothing
+    after it, so a test that meson gives arguments to would quietly run
+    without them."""
     batchable = [t for t in tests
                  if t["name"] not in OS9_NO_BATCH and t["name"] not in SLOW_TESTS
+                 and t["name"] not in alone
                  and len(t.get("cmd", [])) <= 1]
     # Dealt round-robin, not sliced: the test list runs suite by suite, so
     # slices collect a slow suite into one boot that then overruns its cap
     # and yields nothing.  Dealing spreads the slow ones over every boot.
     ngroups = (len(batchable) + size - 1) // size if batchable else 0
-    groups = [batchable[i::ngroups] for i in range(ngroups)] if ngroups else []
-    results = {}
-    lock = threading.Lock()
-    done = [0]
+    return [batchable[i::ngroups] for i in range(ngroups)] if ngroups else []
+
+
+def os9_group_runner(builddir, verbose=True):
+    """A function that runs one group of tests from one boot and returns
+    {test_name: (rc, output)} for every program that ran between its own
+    echoed command line and its own end marker.  A boot that stopped early
+    simply reports fewer of them -- the marker is printed by the shell after
+    the program exits, so a record that has one is complete -- and the
+    caller runs whatever is missing the ordinary way.  None without the
+    OS-9 runner."""
+    runner = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                          "run-mc6809-os9")
+    if not os.path.exists(runner):
+        return None
+    wrapper_args = _os9_wrapper_args(builddir)
+    fp = os.environ.get("MC6809_FP_MODULE") or _os9_fp_module(builddir)
+    if fp and "--fp-module" not in wrapper_args:
+        wrapper_args += ["--fp-module", fp]
 
     def run_group(group):
         taken, by_cmd = set(), {}
@@ -569,17 +581,12 @@ def run_os9_batches(tests, builddir, size, jobs=1, verbose=True):
                 cur, buf = None, []
             elif cur is not None:
                 buf.append(line)
-        with lock:
-            results.update(got)
-            done[0] += 1
-            if verbose:
-                print(f"batch {done[0]}/{len(groups)}: {len(group)} programs, "
-                      f"{len(got)} reported", flush=True)
+        if verbose:
+            print(f"boot of {len(group)} programs: {len(got)} reported",
+                  flush=True)
+        return got
 
-    if groups:
-        with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
-            list(pool.map(run_group, groups))
-    return results
+    return run_group
 
 
 
@@ -1137,42 +1144,11 @@ def insert_result(conn, run_id, name, result, rc, dur, cycles, opt_level,
     conn.commit()
 
 
-def prior_cycles(db_path, opt_level):
-    """Map test_name -> last-recorded cycles for LPT scheduling.
-
-    Filters by opt_level so a -O0 sweep doesn't pick up -Oz cycle
-    counts (and vice versa). Tests not in the DB get 0, scheduling
-    them last (cheap default)."""
-    if not Path(db_path).exists():
-        return {}
-    conn = sqlite3.connect(str(db_path), timeout=SQLITE_BUSY_TIMEOUT_SECONDS)
-    conn.execute(
-        f"PRAGMA busy_timeout={int(SQLITE_BUSY_TIMEOUT_SECONDS * 1000)}"
-    )
-    try:
-        if opt_level is None:
-            cur = conn.execute(
-                "SELECT test_name, cycles FROM results "
-                "WHERE run_id = (SELECT MAX(run_id) FROM runs "
-                "                WHERE opt_level IS NULL) "
-                "AND cycles IS NOT NULL"
-            )
-        else:
-            cur = conn.execute(
-                "SELECT test_name, cycles FROM results "
-                "WHERE run_id = (SELECT MAX(run_id) FROM runs "
-                "                WHERE opt_level = ?) "
-                "AND cycles IS NOT NULL",
-                (opt_level,),
-            )
-        return dict(cur.fetchall())
-    finally:
-        conn.close()
-
-
 def prior_seconds(db_path, opt_level):
-    """Map ledger test name -> wall seconds in the level's last run, for
-    deciding which tests are short enough to share a `meson test` call."""
+    """Map ledger test name -> wall seconds in the level's last run: the
+    order the pool takes them in (longest first), and which are short
+    enough to share a `meson test` call or long enough to have an OS-9 boot
+    of their own."""
     if not Path(db_path).exists() or opt_level is None:
         return {}
     conn = sqlite3.connect(str(db_path), timeout=SQLITE_BUSY_TIMEOUT_SECONDS)
@@ -1790,12 +1766,8 @@ def main():
         print("no buildable test binaries found", file=sys.stderr)
         return 1
 
-    # LPT (longest processing time first) scheduling: feed the pool the
-    # slowest tests first so they don't all stack on one worker at the
-    # tail of the run. Unknown tests sort last (cycles default 0).
-    if args.jobs > 1:
-        prior = prior_cycles(args.db, args.opt_level)
-        tests.sort(key=lambda t: prior.get(_ledger_name(t), 0), reverse=True)
+    # Longest first: see the units below, ordered by each test's wall time at
+    # the level's last run (the OS-9 levels record no cycles to order by).
 
     conn, run_id = (None, None)
     if args.record:
@@ -1853,16 +1825,23 @@ def main():
             os.environ["MC6809_FP_MODULE"] = _fp
             print(f"[os9] floating-point module: {_fp}", flush=True)
 
-    # One NitrOS-9 boot per test is nearly all boot, so run the OS-9 levels
-    # in groups from a single boot and keep the pool for what is left.
+    # One NitrOS-9 boot per test is nearly all boot, so the OS-9 levels run
+    # tests in groups from a single boot. The groups and the tests that run
+    # alone share one pool, longest first, so a long test is not left for a
+    # tail after the groups.
     os9_batched = {}
+    os9_lock = threading.Lock()
+    groups = []
     _batch_size = os9_batch_size(args.os9_batch, args.jobs)
-    if _batch_size > 1 and _is_os9_builddir(BUILDDIR):
-        t0 = time.time()
-        os9_batched = run_os9_batches(tests, BUILDDIR, _batch_size,
-                                      jobs=args.jobs)
-        print(f"batched {len(os9_batched)}/{len(tests)} tests in "
-              f"{time.time() - t0:.0f}s; the rest run one boot each",
+    run_group = (os9_group_runner(BUILDDIR)
+                 if _batch_size > 1 and _is_os9_builddir(BUILDDIR) else None)
+    secs = prior_seconds(args.db, args.opt_level) if args.jobs > 1 else {}
+    if run_group is not None:
+        alone = {t["name"] for t in tests
+                 if (secs.get(_ledger_name(t)) or 0) >= OS9_ALONE_SECONDS}
+        groups = os9_batch_groups(tests, _batch_size, alone)
+        print(f"{sum(len(g) for g in groups)}/{len(tests)} tests in "
+              f"{len(groups)} shared boots; the rest one boot each",
               flush=True)
 
     mode = "one-at-a-time" if args.jobs == 1 else f"{args.jobs}-at-a-time"
@@ -1925,15 +1904,38 @@ def main():
                 insert_result(conn, run_id, pname, result, rc, dur, cycles,
                               rec_ol, tb)
 
+    def execute_unit(unit):
+        if isinstance(unit, dict):
+            return [execute(unit)]
+        got = run_group(unit)
+        with os9_lock:
+            os9_batched.update(got)
+        # One the boot did not report runs alone, as it would have.
+        return [execute(t) for t in unit]
+
+    in_group = {t["name"] for g in groups for t in g}
+    units = [(sum(secs.get(_ledger_name(t)) or 0 for t in g), g)
+             for g in groups]
+    units += [(secs.get(_ledger_name(t), float("inf")), t)
+              for t in tests if t["name"] not in in_group]
+    if args.jobs > 1:
+        units.sort(key=lambda u: u[0], reverse=True)
+
     try:
+        done = 0
         if args.jobs == 1:
-            for i, t in enumerate(tests, 1):
-                record(execute(t), i, len(tests))
+            for _, unit in units:
+                for parsed in execute_unit(unit):
+                    done += 1
+                    record(parsed, done, len(tests))
         else:
             with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-                futures = [pool.submit(execute, t) for t in tests]
-                for i, fut in enumerate(as_completed(futures), 1):
-                    record(fut.result(), i, len(tests))
+                futures = [pool.submit(execute_unit, unit)
+                           for _, unit in units]
+                for fut in as_completed(futures):
+                    for parsed in fut.result():
+                        done += 1
+                        record(parsed, done, len(tests))
     finally:
         ftally.write("-" * 50 + "\n")
         for k in STATUSES:

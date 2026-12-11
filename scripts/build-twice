@@ -1,0 +1,78 @@
+#!/bin/sh
+# build-twice [-n BUILDS] LEVEL...
+#
+# Build the library and its tests more than once with one compiler and
+# report every object that is not the same each time.
+#
+# A compiler gives the same code for the same input. One that does not (a
+# pass that walks a set in the order of its members' addresses, say, and
+# makes something for each) shows up as a function whose size changes
+# between two builds that differ in nothing, and every size or cycle
+# comparison made with that compiler can show a difference no change
+# caused. This finds it: an MC6809 pass did exactly that, and strftime at
+# -Og came out in two sizes.
+#
+# LEVEL names a build directory, builddir-mc6809-LEVEL, which must already
+# be configured (scripts/bench-parallel.sh and scripts/quick-gate do that).
+# It is cleaned and built BUILDS times (default 3) with the compiler on
+# PATH. Exits 1 if any object differed, or a level did not build.
+#
+# Do not run it beside a bench or a gate: it cleans their build directories.
+
+builds=3
+while getopts n: opt; do
+    case $opt in
+    n) builds=$OPTARG ;;
+    *) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    esac
+done
+shift $((OPTIND - 1))
+[ $# -gt 0 ] || { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+
+top=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/build-twice.XXXXXX") || exit 1
+trap 'rm -rf "$work"' EXIT
+
+sums() {
+    (cd "$1" && find . -name '*.o' -print0 | xargs -0 cksum | sort -k3)
+}
+
+status=0
+for level in "$@"; do
+    dir=$top/builddir-mc6809-$level
+    if [ ! -f "$dir/build.ninja" ]; then
+        echo "$level: no build directory $dir"
+        status=1
+        continue
+    fi
+    i=1
+    built=yes
+    while [ "$i" -le "$builds" ]; do
+        ninja -C "$dir" -t clean >/dev/null 2>&1
+        if ! ninja -C "$dir" -k 0 >"$work/$level.$i.log" 2>&1; then
+            echo "$level: build $i failed: $(tail -1 "$work/$level.$i.log")"
+            built=no
+            status=1
+            break
+        fi
+        sums "$dir" >"$work/$level.$i.sums"
+        i=$((i + 1))
+    done
+    [ "$built" = yes ] || continue
+    objects=$(wc -l <"$work/$level.1.sums" | tr -d ' ')
+    differing=$(
+        i=2
+        while [ "$i" -le "$builds" ]; do
+            diff "$work/$level.1.sums" "$work/$level.$i.sums" | sed -n 's/^> [0-9]* [0-9]* //p'
+            i=$((i + 1))
+        done | sort -u
+    )
+    if [ -z "$differing" ]; then
+        echo "$level: $objects objects, the same in $builds builds"
+    else
+        echo "$level: $objects objects, $(echo "$differing" | wc -l | tr -d ' ') not the same in $builds builds:"
+        echo "$differing" | sed 's/^/  /'
+        status=1
+    fi
+done
+exit $status

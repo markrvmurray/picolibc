@@ -634,22 +634,24 @@ def _classify_build_errors(steps):
     return "TOOBIG", first_big
 
 
-def explain_missing(bd, tests):
+def explain_missing(bd, tests, out=None):
     """Say why each test in TESTS has no binary in build directory BD.
 
-    Builds just those tests again, which fails again, and reads what the
-    build says.  Sets t["status"] to TOOBIG or BUILDFAIL and t["why"] to the
-    error behind it."""
+    Reads what the build said: OUT, the output of a ninja run that built
+    them already (the preflight's refresh), or else builds just those tests
+    again, which fails again.  Sets t["status"] to TOOBIG or BUILDFAIL and
+    t["why"] to the error behind it."""
     if not tests:
         return
     rel = {t["name"]: os.path.relpath(t["cmd"][0], bd) for t in tests}
-    try:
-        out = subprocess.run(
-            ["ninja", "-C", bd, "-k", "0"] + sorted(set(rel.values())),
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, errors="replace", check=False).stdout
-    except FileNotFoundError:
-        out = ""
+    if out is None:
+        try:
+            out = subprocess.run(
+                ["ninja", "-C", bd, "-k", "0"] + sorted(set(rel.values())),
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, errors="replace", check=False).stdout
+        except FileNotFoundError:
+            out = ""
     # {step output: [error lines]} for every step ninja reports FAILED.
     failed = {}
     current = None
@@ -720,6 +722,7 @@ def preflight_fresh_binaries(skip_ninja=False, verbose=True, builddir=None):
         tests = json.load(f)
     cands = [t for t in tests
              if "picolibc:headers" not in t["suite"] and t["cmd"]]
+    refresh_out = None
     if not skip_ninja:
         compilers = _compiler_binaries(bd)
         archive = _archive_path(bd)
@@ -740,11 +743,13 @@ def preflight_fresh_binaries(skip_ninja=False, verbose=True, builddir=None):
             print(f"preflight{tag}: ninja-refresh {len(targets)} test binaries…",
                   flush=True)
         try:
-            subprocess.run(
+            # Kept: what it says about the tests that did not build is read
+            # below, instead of building them a second time to ask.
+            refresh_out = subprocess.run(
                 ["ninja", "-C", bd, "-k", "0"] + targets,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                check=False,
-            )
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, errors="replace", check=False,
+            ).stdout
         except FileNotFoundError:
             if verbose:
                 print("preflight: ninja not found on PATH; "
@@ -765,7 +770,7 @@ def preflight_fresh_binaries(skip_ninja=False, verbose=True, builddir=None):
             keep.append(t)
         else:
             buildfail.append(t)
-    explain_missing(bd, buildfail)
+    explain_missing(bd, buildfail, refresh_out)
     if not skip_ninja:
         # Bug #280: per-ELF mtime audit was over-aggressive. It compared
         # each ELF against libc.a + compilers and dropped any ELF older
@@ -1192,6 +1197,7 @@ def prior_seconds(db_path, opt_level):
 # costs about 0.15 s a call (0.27 s under a loaded pool), more than most of
 # these tests run. A batch is closed at BATCH_SECONDS of prior wall time or
 # BATCH_MAX tests, so that the pool still has many units to balance.
+PREFLIGHT_JOBS = int(os.environ.get("MC6809_PREFLIGHT_JOBS", "8"))
 BATCH_UNDER_SECONDS = float(os.environ.get("MC6809_BATCH_UNDER", "1.0"))
 BATCH_SECONDS = float(os.environ.get("MC6809_BATCH_SECONDS", "3.0"))
 BATCH_MAX = int(os.environ.get("MC6809_BATCH_MAX", "24"))
@@ -1271,10 +1277,14 @@ def run_multi(args):
     # gating happens once here so it stays consistent across levels.
     queue = []
     buildfails = []  # Bug #237: list of (lvl, t) pairs to record as BUILDFAIL
-    for lvl, bd in pairs:
-        tests, level_buildfail = preflight_fresh_binaries(
-            skip_ninja=args.no_preflight, builddir=bd,
-        )
+    # The levels' preflights are independent (each its own builddir), and
+    # mostly a ninja that finds nothing to do: run them side by side.
+    with ThreadPoolExecutor(max_workers=PREFLIGHT_JOBS) as pool:
+        preflights = list(pool.map(
+            lambda pair: preflight_fresh_binaries(
+                skip_ninja=args.no_preflight, builddir=pair[1]),
+            pairs))
+    for (lvl, bd), (tests, level_buildfail) in zip(pairs, preflights):
         # Apply the same SLOW/FAKE/--tests filters to buildfails as to
         # the runnable set: tests that would have been skipped anyway
         # don't need a BUILDFAIL noise row.

@@ -23,6 +23,9 @@
 #                     cases; without it they report "not checked" rather than
 #                     passing or failing, since a CoCo needs Tandy's ROMs
 #   USIM09BATCH     the bare-metal simulator (default: usim09batch on PATH)
+#   MC6809_CHECK_EXPECT_LLDB
+#                   fail when the toolchain has no lldb, rather than say so;
+#                   set where the build is meant to have put it in
 #   MC6809_CHECK_ALLOW_UNRUNNABLE
 #                   accept a run in which some cases could not be attempted
 #                   at all -- the OS-9 ones with no NitrOS-9 image to boot,
@@ -44,7 +47,7 @@ while [ $# -gt 0 ]; do
     # silently checks the wrong thing.
     --corpus)     CORPUS=$SCRIPT_DIR/../test; shift ;;
     --corpus-dir) CORPUS=$2; shift 2 ;;
-    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,38p' "$0"; exit 0 ;;
     *) break ;;
   esac
 done
@@ -679,6 +682,113 @@ check_crt0_pie() {
 check_crt0_pie
 
 check_names
+
+# ------------------------------------------------------------------- lldb
+# The bundle's debugger, on a running program: built with -g by the
+# bundle's own compiler, run on usim09batch's gdb-remote server, stopped at
+# a breakpoint three calls deep.  The backtrace must name every caller in
+# order, a variable in a caller's frame must read right, and the program
+# must then run to its exit.  That covers what lldb assumes of an MC6809
+# frame -- the register layout from the server, the symbols, the unwind
+# from the compiler's frame description -- and that the lldb in the bundle
+# finds its own library wherever the bundle was unpacked.
+#
+# A bundle without lldb (Windows, for now) is said to be one; where the
+# caller says lldb must be there (MC6809_CHECK_EXPECT_LLDB), its absence
+# fails.
+check_lldb() {
+  lldb=
+  for t in "$PREFIX/bin/lldb" "$PREFIX/bin/lldb.exe"; do
+    [ -f "$t" ] && { lldb=$t; break; }
+  done
+  if [ -z "$lldb" ]; then
+    if [ -n "${MC6809_CHECK_EXPECT_LLDB:-}" ]; then
+      echo "FAIL lldb: not in the toolchain"; fail=$((fail + 1))
+    else
+      echo "----  lldb: not in this toolchain"
+    fi
+    return
+  fi
+  if ! "$lldb" --version > "$work/lldb.version" 2>&1; then
+    echo "FAIL lldb: does not start"
+    sed 's/^/    /' "$work/lldb.version" | head -5
+    fail=$((fail + 1)); return
+  fi
+  if [ -z "$have_usim" ]; then not_run "lldb" "no usim09batch"; return; fi
+  if ! "$USIM09BATCH" --help 2>&1 | grep -q -- '--gdb-port-file'; then
+    not_run "lldb" "this usim09batch has no gdb server (--gdb-port-file)"
+    return
+  fi
+  cat > "$work/frames.c" <<'SRC'
+#include <stdio.h>
+static volatile int sink;
+__attribute__((noinline)) int leaf(int a) { sink = a; return a * 3; }
+__attribute__((noinline)) int middle(int a) { int t = leaf(a + 1); return t + a; }
+int main(void) { int r = middle(4); printf("%d\n", r); return r == 19 ? 0 : 1; }
+SRC
+  if ! "$CLANG" --target=mc6809 -mcrt0=semihost -O0 -g "$work/frames.c" \
+        -o "$work/frames.bin" > "$work/frames.build" 2>&1; then
+    echo "FAIL lldb: the program to debug did not build"
+    sed 's/^/    /' "$work/frames.build" | head -5
+    fail=$((fail + 1)); return
+  fi
+  rm -f "$work/gdb.port"
+  "$USIM09BATCH" --timeout=10000000 --gdb-port-file="$work/gdb.port" \
+      "$work/frames.bin" > "$work/usim.out" 2>&1 < /dev/null &
+  usim_pid=$!
+  i=0
+  while [ ! -s "$work/gdb.port" ]; do
+    i=$((i + 1))
+    if [ "$i" -gt 100 ] || ! kill -0 "$usim_pid" 2>/dev/null; then
+      kill "$usim_pid" 2>/dev/null
+      echo "FAIL lldb: usim09batch never offered a port"
+      sed 's/^/    /' "$work/usim.out" | head -5
+      fail=$((fail + 1)); return
+    fi
+    sleep 0.1
+  done
+  # -s, not -b: batch mode takes the program's final stop for a crash and
+  # drops the commands after it.
+  cat > "$work/lldb.cmds" <<CMDS
+settings set interpreter.stop-command-source-on-error false
+target create "$work/frames.bin"
+gdb-remote localhost:$(cat "$work/gdb.port")
+breakpoint set --name leaf
+process continue
+bt
+frame select 1
+frame variable a
+process continue
+process continue
+CMDS
+  $TIMEOUT "$lldb" --no-lldbinit -s "$work/lldb.cmds" < /dev/null \
+      > "$work/lldb.out" 2>&1
+  lrc=$?
+  kill "$usim_pid" 2>/dev/null
+  wait "$usim_pid" 2>/dev/null
+  # What must be there, in order: the stop, the three frames, the caller's
+  # variable, the exit.
+  bad=
+  awk '
+    /stop reason = breakpoint 1\.1/         && n == 0 { n = 1; next }
+    /frame #0: .*`leaf\(a=5\)/              && n == 1 { n = 2; next }
+    /frame #1: .*`middle\(a=4\)/            && n == 2 { n = 3; next }
+    /frame #2: .*`main/                     && n == 3 { n = 4; next }
+    /\(int\) a = 4/                         && n == 4 { n = 5; next }
+    /exited with status = 0/                && n == 5 { n = 6; next }
+    END { exit n == 6 ? 0 : 1 }' "$work/lldb.out" || bad=1
+  [ "$lrc" = 124 ] && bad=1
+  if [ -z "$bad" ]; then
+    echo "ok   lldb: breakpoint, backtrace, a caller's variable, exit"
+    pass=$((pass + 1))
+  else
+    echo "FAIL lldb: the session did not go as it should (lldb exit $lrc)"
+    sed 's/^/    /' "$work/lldb.out" | tail -25
+    fail=$((fail + 1))
+  fi
+}
+
+check_lldb
 
 # ------------------------------------------------------------------ corpus
 # picolibc's own test programs, compiled against the installed library with

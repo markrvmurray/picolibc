@@ -3,6 +3,17 @@
 #
 # Usage: check-mc6809-toolchain [--corpus [--corpus-dir DIR]] [PREFIX]
 #                                               (or set MC6809_TOOLCHAIN)
+#        check-mc6809-toolchain --plan [--corpus [--corpus-dir DIR]]
+#
+# --plan needs no toolchain.  It prints the `----` lines a real check would
+# print here -- every case it could not run, and why -- and nothing else, so
+# a CI job can hold them to what its host is allowed to skip before it
+# spends hours building the bundle the check is for.  It goes through the
+# same cases as a check, with nothing compiled and nothing run: what it
+# cannot know without a bundle, whether there is an lldb, it takes from
+# MC6809_CHECK_EXPECT_LLDB, the variable that says whether there must be.
+# The corpus line's count is the one number it cannot know: a plan cannot
+# tell which programs the bundle's libc will be able to link.
 #
 # Compiles a handful of ordinary C programs with nothing but `--target`, the
 # way somebody who has unpacked a toolchain would, and runs each one: bare
@@ -39,6 +50,7 @@
 set -u
 
 CORPUS=
+planning=
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -47,17 +59,35 @@ while [ $# -gt 0 ]; do
     # silently checks the wrong thing.
     --corpus)     CORPUS=$SCRIPT_DIR/../test; shift ;;
     --corpus-dir) CORPUS=$2; shift 2 ;;
-    -h|--help) sed -n '2,38p' "$0"; exit 0 ;;
+    --plan)       planning=1; shift ;;
+    -h|--help) sed -n '2,49p' "$0"; exit 0 ;;
     *) break ;;
   esac
 done
 
-PREFIX=${1:-${MC6809_TOOLCHAIN:-}}
-[ -n "$PREFIX" ] || { echo "usage: $0 PREFIX  (or set MC6809_TOOLCHAIN)" >&2; exit 2; }
-CLANG=$PREFIX/bin/clang
-CLANGXX=$PREFIX/bin/clang++
-[ -x "$CLANG" ] || { echo "$0: no clang at $CLANG" >&2; exit 2; }
-[ -x "$CLANGXX" ] || { echo "$0: no clang++ at $CLANGXX" >&2; exit 2; }
+# A plan's compiler makes an empty output and says it worked, so every case
+# goes on to the point where it would run its program, which is where the
+# not-run lines are decided.  What the cases say about the empty programs is
+# not printed (see the end).
+plan_compiler() {
+  while [ $# -gt 0 ]; do
+    case "$1" in -o) : > "$2"; shift ;; esac
+    shift
+  done
+}
+
+if [ -n "$planning" ]; then
+  PREFIX=$(mktemp -d "${TMPDIR:-/tmp}/mc6809-plan.XXXXXX")
+  CLANG=plan_compiler
+  CLANGXX=plan_compiler
+else
+  PREFIX=${1:-${MC6809_TOOLCHAIN:-}}
+  [ -n "$PREFIX" ] || { echo "usage: $0 PREFIX  (or set MC6809_TOOLCHAIN)" >&2; exit 2; }
+  CLANG=$PREFIX/bin/clang
+  CLANGXX=$PREFIX/bin/clang++
+  [ -x "$CLANG" ] || { echo "$0: no clang at $CLANG" >&2; exit 2; }
+  [ -x "$CLANGXX" ] || { echo "$0: no clang++ at $CLANGXX" >&2; exit 2; }
+fi
 
 USIM09BATCH=${USIM09BATCH:-usim09batch}
 # `timeout` if the system has one; without it a wedged program hangs the run,
@@ -107,6 +137,22 @@ not_run() {
   env_error=1; notrun=$((notrun + 1))
 }
 
+# planned_run LABEL TRIPLE CPU -- in a plan, where a case would run its
+# program: nothing for bare metal, which has its simulator by now, and for
+# OS-9 what the runner says when it has no NitrOS-9 to boot -- the same line
+# the case prints when a real run comes back with the runner's 77.
+planned_run() {
+  case "$2" in
+    *os9)
+      NITROS9_LEVEL=${NITROS9_LEVEL:-2} NITROS9_CPU=$3 \
+        "$SCRIPT_DIR/run-mc6809-os9" --probe 2>"$work/probe.err" </dev/null
+      if [ $? = 77 ]; then
+        echo "----  $1: not checked -- $(sed -n '1s/.*: //p' "$work/probe.err")"
+        env_error=1; notrun=$((notrun + 1))
+      fi ;;
+  esac
+}
+
 # Floating point on OS-9 is a module loaded at start-up, and this toolchain
 # ships it.  A program that does no floating point neither looks for it nor
 # minds that it is there, so it costs nothing to always offer it.
@@ -118,7 +164,14 @@ then
 fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/mc6809-check.XXXXXX")
-trap 'rm -rf "$work"' EXIT
+if [ -n "$planning" ]; then
+  trap 'rm -rf "$work" "$PREFIX"' EXIT
+  # Everything a case says goes here, and what its tools say about the empty
+  # programs; the plan prints only the `----` lines.
+  exec 3>&1 4>&2 > "$work/plan.out" 2>&1
+else
+  trap 'rm -rf "$work"' EXIT
+fi
 
 pass=0; fail=0; env_error=0; notrun=0
 
@@ -148,6 +201,7 @@ run_case() {
     *os9) [ -z "$have_usim09pt" ] && { not_run "$name ($triple)" "no usim09pt"; return; } ;;
     *)    [ -z "$have_usim" ] && { not_run "$name ($triple)" "no usim09batch"; return; } ;;
   esac
+  if [ -n "$planning" ]; then planned_run "$name ($triple)" "$triple" "$os9_cpu"; return; fi
   case "$triple" in
     *os9) got=$(NITROS9_LEVEL=${NITROS9_LEVEL:-2} NITROS9_CPU=$os9_cpu \
                 $TIMEOUT "$SCRIPT_DIR/run-mc6809-os9" "$work/$name.bin" \
@@ -364,6 +418,9 @@ PROG
       *os9) [ -z "$have_usim09pt" ] && { not_run "c++ ($triple)" "no usim09pt"; continue; } ;;
       *)    [ -z "$have_usim" ] && { not_run "c++ ($triple)" "no usim09batch"; continue; } ;;
     esac
+    if [ -n "$planning" ]; then
+      planned_run "c++ ($triple)" "$triple" "${NITROS9_CPU:-6809}"; continue
+    fi
     case "$triple" in
       *os9) got=$(NITROS9_LEVEL=${NITROS9_LEVEL:-2} $TIMEOUT \
                   "$SCRIPT_DIR/run-mc6809-os9" "$work/cxx.bin" \
@@ -545,6 +602,7 @@ ROMs and ToolShed's decb"
       notrun=$((notrun + 1))
       continue
     fi
+    [ -n "$planning" ] && continue
     screen=$(decb_run "$machine" "$flags")
     case "$screen" in
       *"DECB RAN 14285"*)
@@ -701,6 +759,10 @@ check_lldb() {
   for t in "$PREFIX/bin/lldb" "$PREFIX/bin/lldb.exe"; do
     [ -f "$t" ] && { lldb=$t; break; }
   done
+  # A plan has no bundle to look in: there is an lldb where there must be.
+  if [ -n "$planning" ] && [ -n "${MC6809_CHECK_EXPECT_LLDB:-}" ]; then
+    lldb=true
+  fi
   if [ -z "$lldb" ]; then
     if [ -n "${MC6809_CHECK_EXPECT_LLDB:-}" ]; then
       echo "FAIL lldb: not in the toolchain"; fail=$((fail + 1))
@@ -719,6 +781,7 @@ check_lldb() {
     not_run "lldb" "this usim09batch has no gdb server (--gdb-port-file)"
     return
   fi
+  [ -n "$planning" ] && return
   cat > "$work/frames.c" <<'SRC'
 #include <stdio.h>
 static volatile int sink;
@@ -894,6 +957,7 @@ nothing; without it the run would report failures that are not failures"; \
     fi
     # Built and linked; with no simulator that is as far as it goes.
     if [ -z "$have_usim" ]; then cnotrun=$((cnotrun + 1)); continue; fi
+    [ -n "$planning" ] && continue
     $TIMEOUT "$USIM09BATCH" "$work/c.bin" >"$work/c.out" 2>&1 </dev/null
     rc=$?
     # A test that is supposed to fail has passed when it did.
@@ -925,6 +989,13 @@ nothing; without it the run would report failures that are not failures"; \
 }
 
 [ -n "$CORPUS" ] && run_corpus
+
+if [ -n "$planning" ]; then
+  exec 1>&3 2>&4 3>&- 4>&-
+  grep '^----' "$work/plan.out"
+  echo "$0: a check here would leave $notrun case(s) not run" >&2
+  exit 0
+fi
 
 echo "---"
 echo "toolchain: $PREFIX"

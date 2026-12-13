@@ -5,6 +5,11 @@
 # Usage: run-mc6809-os9 [--fp-module FILE] [--toolchain-ref FILE] <module>
 #            [--stdin "string"] [--args "args"]
 #        run-mc6809-os9 --batch LISTFILE [--fp-module FILE]
+#        run-mc6809-os9 --probe
+#
+# --probe runs nothing: it exits 0 if there is a NitrOS-9 here to boot, for
+# the NITROS9_LEVEL and NITROS9_CPU it is given, and 77 with the usual message
+# if there is not.
 #
 # The second form runs many programs from ONE boot.  LISTFILE holds a
 # `name<TAB>path` per line; every program goes on the same disk and runs in
@@ -95,12 +100,14 @@ args=""
 module=""
 fp_module="${MC6809_FP_MODULE:-}"
 batch_list=""
+probe=""
 toolchain_ref="${MC6809_TOOLCHAIN_REF:-}"
 done=0
 while [ $# -gt 0 -a $done -eq 0 ]; do
   case "$1" in
     --fp-module) fp_module="$2"; shift 2 ;;
     --batch)     batch_list="$2"; shift 2 ;;
+    --probe)     probe=1;        shift ;;
     --toolchain-ref) toolchain_ref="$2"; shift 2 ;;
     --stdin)     stdin="$2";     shift 2 ;;
     --args)      args="$2";      shift 2 ;;
@@ -242,7 +249,7 @@ run_batch() {
   return 0
 }
 
-if [ -z "$module" ] && [ -z "$batch_list" ]; then
+if [ -z "$module" ] && [ -z "$batch_list" ] && [ -z "$probe" ]; then
   echo "usage: run-mc6809-os9 <module> [--stdin string] [--args string]" >&2
   echo "       run-mc6809-os9 --batch listfile" >&2
   exit 99
@@ -313,6 +320,7 @@ for _need in "$NITROS9_BOOT_DSK" "$NITROS9_FIRMWARE"; do
     exit 77
   fi
 done
+[ -n "$probe" ] && exit 0
 
 # Level 2 mega images have /J0 in the bootfile.  Level 1's module directory has
 # no room for it there, so it is on the disk to be loaded.

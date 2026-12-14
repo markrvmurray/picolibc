@@ -231,12 +231,18 @@ PICOLIBC_BUILDDIR=$PWD/builddir-mc6809-O1 \
 for a release.
 
 It does not build a compiler.  It downloads an llvm-mc6809 release bundle,
-named in the workflow (`DEFAULT_TOOLCHAIN_TAG`, a snapshot at present), builds `usim09batch` from a pinned usim commit, and runs the bench
-against the bundle with a scratch ledger:
+named in the workflow (`DEFAULT_TOOLCHAIN_TAG`, a snapshot at present),
+builds `usim09batch` and `usim09pt` from a pinned usim commit, builds
+NitrOS-9's Pico-Thing mega images for Level 1 on the 6809 and Level 2 on the
+6809 and the 6309 (from pinned commits of the main branches of NitrOS-9,
+nitros9-languages and nitros9-apps), and runs the bench against the bundle
+with a scratch ledger:
 
 ```sh
+NITROS9_RECIPES=/path/to/nitros9/recipes/picothing \
 MC6809_TOOLCHAIN=/path/to/unpacked/bundle MC6809_BENCH_DB=/tmp/ci.sqlite \
-    ./scripts/bench-parallel.sh --levels O0,Os,Os-lto-fp,Os-hd6309 --fast
+    ./scripts/bench-parallel.sh \
+    --levels O0,Os,Os-lto-fp,Os-hd6309,os9-Os,os9-Os-fp,os9-Os-hd6309 --fast
 ```
 
 The same command runs locally against an unpacked bundle, which is how to
@@ -244,11 +250,8 @@ reproduce a CI failure.  The bench's exit status is the job's.
 
 What it leaves out:
 
-- the long-running tests (`--fast`) and the other 30 levels;
-- the lit gate, which an installed toolchain has no tests for;
-- OS-9.  The OS-9 library needs a runtime with the shared native calls
-  (see [Shared OS-9 calls](#shared-os-9-calls)), and no published bundle
-  has one yet.
+- the long-running tests (`--fast`) and the other 27 levels;
+- the lit gate, which an installed toolchain has no tests for.
 
 A change that needs a newer compiler than the named one fails here until
 a release or snapshot with it is published and the name is moved.  The

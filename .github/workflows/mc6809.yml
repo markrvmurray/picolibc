@@ -4,19 +4,19 @@
 # push or a pull request.
 #
 # It takes a published llvm-mc6809 toolchain (the compiler is not built
-# here: that is two hours, and llvm-mc6809's own CI does it), builds usim,
-# and runs the bench at a few levels chosen to cover what the full bench's
-# thirty-four cover between them: unoptimised and size-optimised code, LTO,
-# floating point, and the HD6309.  The bench's exit status is the verdict.
+# here: that is two hours, and llvm-mc6809's own CI does it), builds usim
+# and three NitrOS-9 boot images, and runs the bench at a few levels chosen
+# to cover what the full bench's thirty-four cover between them:
+# unoptimised and size-optimised code, LTO, floating point, the HD6309, and
+# OS-9 at both levels and on both processors.  The bench's exit status is
+# the verdict.
 #
 # What it does not do:
 #
 #   - the long-running tests (--fast leaves them out), the other levels,
 #     and the ledger that compares one run with the last.  The full bench
 #     stays a local gate; see scripts/README-mc6809.md;
-#   - anything on OS-9.  The toolchain has the OS-9 runtime, but its tests
-#     run under NitrOS-9 on usim09pt, and the job builds neither that nor a
-#     NitrOS-9 image yet.
+#   - the lit gate, which an installed toolchain has no tests for.
 name: MC6809
 
 on:
@@ -70,9 +70,22 @@ jobs:
       USIM_REPO: markrvmurray/usim
       USIM_SHA: 6c4c2a2cdf11d73dd3797b0343b31fbf3a3f7f2a
 
+      # NitrOS-9 itself, not a fork, at a commit of its main branch, with
+      # the two repositories its Pico-Thing mega images draw on: the
+      # languages (BASIC09, the C compiler, and c3, which builds the apps)
+      # and the apps.  Each at a commit of its main branch.  Move them
+      # together when the images need something newer.
+      NITROS9_REPO: nitros9project/nitros9
+      NITROS9_SHA: d16a85d55c9a612c0757039a5c1e3ff821bbab57
+      NITROS9_LANGUAGES_REPO: nitros9project/nitros9-languages
+      NITROS9_LANGUAGES_SHA: 2d3c522237b63e2dac8af786c96f02dd87690df6
+      NITROS9_APPS_REPO: nitros9project/nitros9-apps
+      NITROS9_APPS_SHA: c6e8f02d0691575fab8fe3eb7bf93d1477781fce
+
       # Plain 6809 with no optimisation and with -Os, LTO with floating
-      # point, and the HD6309.
-      DEFAULT_LEVELS: O0,Os,Os-lto-fp,Os-hd6309
+      # point, and the HD6309; then OS-9: Level 1 on the 6809, and Level 2
+      # with floating point on the 6809 and without it on the 6309.
+      DEFAULT_LEVELS: O0,Os,Os-lto-fp,Os-hd6309,os9-Os,os9-Os-fp,os9-Os-hd6309
 
     steps:
       - name: Check out
@@ -113,21 +126,79 @@ jobs:
           ref: ${{ env.USIM_SHA }}
           path: _deps/usim
 
-      - name: Build the simulator
+      - name: Build the simulators
         run: |
-          # Only the batch simulator: nothing here boots an operating
-          # system.  -Werror is dropped, as in llvm-mc6809's CI: a warning
-          # from a newer g++ than the one this was written against must not
-          # fail the build of a test tool.
-          # VIDEO=0 keeps SDL2 and the Pico-Thing's video firmware out of
-          # the makefile's sight: they belong to usim09pt, which is not
-          # built here.
-          make -C _deps/usim -j "$(nproc)" VIDEO=0 usim09batch \
+          # usim09batch runs the bare-machine tests, usim09pt boots NitrOS-9
+          # on the Pico-Thing for the OS-9 ones.  -Werror is dropped, as in
+          # llvm-mc6809's CI: a warning from a newer g++ than the one this
+          # was written against must not fail the build of a test tool.
+          # VIDEO=0 leaves the Pico-Thing's video board, and SDL2 with it,
+          # out of usim09pt.
+          make -C _deps/usim -j "$(nproc)" VIDEO=0 usim09batch usim09pt \
               CXX='g++ --std=c++20 -Wall -Wextra'
-          echo "USIM=$GITHUB_WORKSPACE/_deps/usim" >> "$GITHUB_ENV"
           # The bench appends to a ledger; here it is a scratch file, there
           # to be read by the summary step and uploaded if something fails.
-          echo "MC6809_BENCH_DB=$RUNNER_TEMP/mc6809-bench.sqlite" >> "$GITHUB_ENV"
+          {
+            echo "USIM=$GITHUB_WORKSPACE/_deps/usim"
+            echo "NITROS9_USIM09PT=$GITHUB_WORKSPACE/_deps/usim/usim09pt"
+            echo "MC6809_BENCH_DB=$RUNNER_TEMP/mc6809-bench.sqlite"
+          } >> "$GITHUB_ENV"
+
+      - name: Check out NitrOS-9
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.NITROS9_REPO }}
+          ref: ${{ env.NITROS9_SHA }}
+          path: _deps/nitros9
+
+      - name: Check out the NitrOS-9 languages
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.NITROS9_LANGUAGES_REPO }}
+          ref: ${{ env.NITROS9_LANGUAGES_SHA }}
+          path: _deps/nitros9-languages
+
+      - name: Check out the NitrOS-9 apps
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.NITROS9_APPS_REPO }}
+          ref: ${{ env.NITROS9_APPS_SHA }}
+          path: _deps/nitros9-apps
+
+      # lwtools and ToolShed, at the versions and checksums NitrOS-9's own CI
+      # uses, by its own script.  ToolShed's os9 also puts each test on the
+      # disk the guest reads it from.
+      - name: Restore the NitrOS-9 tools
+        id: nitros9-tools
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/nitros9-tools
+          key: nitros9-tools-${{ runner.os }}-${{ runner.arch }}-${{ env.NITROS9_SHA }}
+
+      - name: Install the NitrOS-9 tools
+        if: steps.nitros9-tools.outputs.cache-hit != 'true'
+        run: bash _deps/nitros9/scripts/setup-ci-tools.sh "$RUNNER_TEMP/nitros9-tools"
+
+      - name: Build the NitrOS-9 images
+        run: |
+          echo "$RUNNER_TEMP/nitros9-tools/bin" >> "$GITHUB_PATH"
+          export PATH="$RUNNER_TEMP/nitros9-tools/bin:$PATH"
+          export NITROS9DIR="$GITHUB_WORKSPACE/_deps/nitros9"
+          export LANGUAGES="$GITHUB_WORKSPACE/_deps/nitros9-languages"
+          export NITROS9_APPS_DIR="$GITHUB_WORKSPACE/_deps/nitros9-apps"
+          # The apps on the images are cross-built with c3, from the
+          # languages checkout, as NitrOS-9's own CI builds it.
+          make -C "$LANGUAGES/c3" install PREFIX="$RUNNER_TEMP/c3"
+          export PATH="$RUNNER_TEMP/c3/bin:$PATH"
+          # Level 1 on the 6809, Level 2 on the 6809 and on the 6309; each
+          # recipe also builds the Pico-Thing's boot firmware beside its
+          # image.  The images are whole drives, 1 and 4 GiB, but sparse:
+          # a few megabytes each on disk.
+          for recipe in l1_mega l2_mega l2_mega_6309; do
+            make -C "$NITROS9DIR/recipes/picothing/$recipe"
+          done
+          ls -ls "$NITROS9DIR"/recipes/picothing/l*_mega*/*.dsk
+          echo "NITROS9_RECIPES=$NITROS9DIR/recipes/picothing" >> "$GITHUB_ENV"
 
       - name: Bench
         env:
@@ -174,7 +245,7 @@ jobs:
           name: mc6809-bench-logs
           path: |
             /tmp/bench-parallel*.log
-            /tmp/picolibc-failures.log
-            /tmp/picolibc-results.txt
+            /tmp/picolibc-failures*.log
+            /tmp/picolibc-results*.txt
             ${{ env.MC6809_BENCH_DB }}
           if-no-files-found: ignore

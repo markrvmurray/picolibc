@@ -14,10 +14,9 @@
 #   - the long-running tests (--fast leaves them out), the other levels,
 #     and the ledger that compares one run with the last.  The full bench
 #     stays a local gate; see scripts/README-mc6809.md;
-#   - anything on OS-9.  The OS-9 library needs a runtime with the shared
-#     native calls (NITROS9_OS_CALLS_ABI), and no published toolchain has
-#     one yet.  When a release does, an OS-9 level belongs here, on usim09pt
-#     with a NitrOS-9 image built in the job.
+#   - anything on OS-9.  The toolchain has the OS-9 runtime, but its tests
+#     run under NitrOS-9 on usim09pt, and the job builds neither that nor a
+#     NitrOS-9 image yet.
 name: MC6809
 
 on:
@@ -63,13 +62,13 @@ jobs:
       # branch were written to catch, so they fail with it as they should.
       # A snapshot of the compiler's branch carries the fixes.  Move this
       # when a newer snapshot or release is wanted.
-      DEFAULT_TOOLCHAIN_TAG: SNAPSHOT-20261204
+      DEFAULT_TOOLCHAIN_TAG: SNAPSHOT-20261213
 
       # Pinned to a commit, never to a branch, and to the same one as
       # llvm-mc6809's own CI: the simulator a release was checked on.  Move
       # the two together.
       USIM_REPO: markrvmurray/usim
-      USIM_SHA: bddad5b48da1cb870a798bfc8bb23670e000f693
+      USIM_SHA: 6c4c2a2cdf11d73dd3797b0343b31fbf3a3f7f2a
 
       # Plain 6809 with no optimisation and with -Os, LTO with floating
       # point, and the HD6309.

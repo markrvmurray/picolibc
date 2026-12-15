@@ -237,17 +237,28 @@ builds `usim09batch` and `usim09pt` from a pinned usim commit, builds
 NitrOS-9's Pico-Thing mega images for Level 1 on the 6809 and Level 2 on the
 6809 and the 6309 (from pinned commits of the main branches of NitrOS-9,
 nitros9-languages and nitros9-apps), and runs the bench against the bundle
-with a scratch ledger:
+with a scratch ledger.  It does that in two jobs, side by side on runners of
+their own: the bare-machine levels, and the OS-9 ones, which boot NitrOS-9
+for every test and would otherwise double the run's length.  The OS-9 job
+alone builds the images.
+
+Every row the CI records is tagged (`--record-tag ci`): its levels are named
+`O0-ci`, `os9-Os-ci` and so on, so a CI ledger can never be mistaken for the
+full bench's, nor shadow its runs if the two are ever put together.
 
 ```sh
+MC6809_TOOLCHAIN=/path/to/unpacked/bundle MC6809_BENCH_DB=/tmp/ci.sqlite \
+    ./scripts/bench-parallel.sh \
+    --levels O0,Os,Os-lto-fp,Os-hd6309 --fast --record-tag ci
+
 NITROS9_RECIPES=/path/to/nitros9/recipes/picothing \
 MC6809_TOOLCHAIN=/path/to/unpacked/bundle MC6809_BENCH_DB=/tmp/ci.sqlite \
     ./scripts/bench-parallel.sh \
-    --levels O0,Os,Os-lto-fp,Os-hd6309,os9-Os,os9-Os-fp,os9-Os-hd6309 --fast
+    --levels os9-Os,os9-Os-fp,os9-Os-hd6309 --fast --record-tag ci
 ```
 
-The same command runs locally against an unpacked bundle, which is how to
-reproduce a CI failure.  The bench's exit status is the job's.
+The same commands run locally against an unpacked bundle, which is how to
+reproduce a CI failure.  Each job's verdict is its bench's exit status.
 
 What it leaves out:
 

@@ -11,6 +11,15 @@
 # OS-9 at both levels and on both processors.  The bench's exit status is
 # the verdict.
 #
+# Two jobs, side by side, each on a runner of its own: the bare-machine
+# levels, and the OS-9 ones.  Each OS-9 test boots NitrOS-9 in an emulator,
+# and the three OS-9 levels alone keep a runner's four processors busy for
+# over twenty minutes.
+#
+# The bench records into a scratch ledger, and every row it writes says it
+# came from here: each level's name ends "-ci" ("O0-ci", "os9-Os-ci"), so a
+# CI run can never be read as, or shadow, a run of the full bench.
+#
 # What it does not do:
 #
 #   - the long-running tests (--fast leaves them out), the other levels,
@@ -31,7 +40,7 @@ on:
         required: false
         default: ''
       levels:
-        description: Bench levels, comma-separated (default, the four below)
+        description: Bench levels, comma-separated; the os9-* ones run in the OS-9 job (default, the seven below)
         required: false
         default: ''
 
@@ -47,46 +56,60 @@ concurrency:
 permissions:
   contents: read
 
+# What the jobs share; DEFAULT_LEVELS is divided between them.
+env:
+  LLVM_MC6809_REPO: markrvmurray/llvm-mc6809
+
+  # The toolchain, by name, as everything else here is pinned.  Not "the
+  # latest release": 1.1.0 is that, and it has bugs that tests on this
+  # branch were written to catch, so they fail with it as they should.
+  # A snapshot of the compiler's branch carries the fixes.  Move this
+  # when a newer snapshot or release is wanted.
+  DEFAULT_TOOLCHAIN_TAG: SNAPSHOT-20261213
+
+  # Pinned to a commit, never to a branch, and to the same one as
+  # llvm-mc6809's own CI: the simulator a release was checked on.  Move
+  # the two together.
+  USIM_REPO: markrvmurray/usim
+  USIM_SHA: 6c4c2a2cdf11d73dd3797b0343b31fbf3a3f7f2a
+
+  # NitrOS-9 itself, not a fork, at a commit of its main branch, with
+  # the two repositories its Pico-Thing mega images draw on: the
+  # languages (BASIC09, the C compiler, and c3, which builds the apps)
+  # and the apps.  Each at a commit of its main branch.  Move them
+  # together when the images need something newer.
+  NITROS9_REPO: nitros9project/nitros9
+  NITROS9_SHA: d16a85d55c9a612c0757039a5c1e3ff821bbab57
+  NITROS9_LANGUAGES_REPO: nitros9project/nitros9-languages
+  NITROS9_LANGUAGES_SHA: 2d3c522237b63e2dac8af786c96f02dd87690df6
+  NITROS9_APPS_REPO: nitros9project/nitros9-apps
+  NITROS9_APPS_SHA: c6e8f02d0691575fab8fe3eb7bf93d1477781fce
+
+  # Plain 6809 with no optimisation and with -Os, LTO with floating
+  # point, and the HD6309; then OS-9: Level 1 on the 6809, and Level 2
+  # with floating point on the 6809 and without it on the 6309.  The os9-*
+  # levels go to the OS-9 job, the rest to the other.
+  DEFAULT_LEVELS: O0,Os,Os-lto-fp,Os-hd6309,os9-Os,os9-Os-fp,os9-Os-hd6309
+
 jobs:
   bench:
-    name: MC6809 build and tests
+    name: MC6809 build and tests (${{ matrix.name }})
     # Not on anybody else's fork of this fork.
     if: github.repository == 'markrvmurray/picolibc'
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    env:
-      LLVM_MC6809_REPO: markrvmurray/llvm-mc6809
-
-      # The toolchain, by name, as everything else here is pinned.  Not "the
-      # latest release": 1.1.0 is that, and it has bugs that tests on this
-      # branch were written to catch, so they fail with it as they should.
-      # A snapshot of the compiler's branch carries the fixes.  Move this
-      # when a newer snapshot or release is wanted.
-      DEFAULT_TOOLCHAIN_TAG: SNAPSHOT-20261213
-
-      # Pinned to a commit, never to a branch, and to the same one as
-      # llvm-mc6809's own CI: the simulator a release was checked on.  Move
-      # the two together.
-      USIM_REPO: markrvmurray/usim
-      USIM_SHA: 6c4c2a2cdf11d73dd3797b0343b31fbf3a3f7f2a
-
-      # NitrOS-9 itself, not a fork, at a commit of its main branch, with
-      # the two repositories its Pico-Thing mega images draw on: the
-      # languages (BASIC09, the C compiler, and c3, which builds the apps)
-      # and the apps.  Each at a commit of its main branch.  Move them
-      # together when the images need something newer.
-      NITROS9_REPO: nitros9project/nitros9
-      NITROS9_SHA: d16a85d55c9a612c0757039a5c1e3ff821bbab57
-      NITROS9_LANGUAGES_REPO: nitros9project/nitros9-languages
-      NITROS9_LANGUAGES_SHA: 2d3c522237b63e2dac8af786c96f02dd87690df6
-      NITROS9_APPS_REPO: nitros9project/nitros9-apps
-      NITROS9_APPS_SHA: c6e8f02d0691575fab8fe3eb7bf93d1477781fce
-
-      # Plain 6809 with no optimisation and with -Os, LTO with floating
-      # point, and the HD6309; then OS-9: Level 1 on the 6809, and Level 2
-      # with floating point on the 6809 and without it on the 6309.
-      DEFAULT_LEVELS: O0,Os,Os-lto-fp,Os-hd6309,os9-Os,os9-Os-fp,os9-Os-hd6309
-
+    strategy:
+      # Each job's verdict stands on its own: a failure in one must not
+      # cancel the other and hide what it would have found.
+      fail-fast: false
+      matrix:
+        include:
+          - name: bare machine
+            part: bare
+            os9: false
+          - name: NitrOS-9
+            part: os9
+            os9: true
     steps:
       - name: Check out
         uses: actions/checkout@v4
@@ -145,6 +168,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Check out NitrOS-9
+        if: matrix.os9
         uses: actions/checkout@v4
         with:
           repository: ${{ env.NITROS9_REPO }}
@@ -152,6 +176,7 @@ jobs:
           path: _deps/nitros9
 
       - name: Check out the NitrOS-9 languages
+        if: matrix.os9
         uses: actions/checkout@v4
         with:
           repository: ${{ env.NITROS9_LANGUAGES_REPO }}
@@ -159,6 +184,7 @@ jobs:
           path: _deps/nitros9-languages
 
       - name: Check out the NitrOS-9 apps
+        if: matrix.os9
         uses: actions/checkout@v4
         with:
           repository: ${{ env.NITROS9_APPS_REPO }}
@@ -169,6 +195,7 @@ jobs:
       # uses, by its own script.  ToolShed's os9 also puts each test on the
       # disk the guest reads it from.
       - name: Restore the NitrOS-9 tools
+        if: matrix.os9
         id: nitros9-tools
         uses: actions/cache@v4
         with:
@@ -176,10 +203,11 @@ jobs:
           key: nitros9-tools-${{ runner.os }}-${{ runner.arch }}-${{ env.NITROS9_SHA }}
 
       - name: Install the NitrOS-9 tools
-        if: steps.nitros9-tools.outputs.cache-hit != 'true'
+        if: matrix.os9 && steps.nitros9-tools.outputs.cache-hit != 'true'
         run: bash _deps/nitros9/scripts/setup-ci-tools.sh "$RUNNER_TEMP/nitros9-tools"
 
       - name: Build the NitrOS-9 images
+        if: matrix.os9
         run: |
           echo "$RUNNER_TEMP/nitros9-tools/bin" >> "$GITHUB_PATH"
           export PATH="$RUNNER_TEMP/nitros9-tools/bin:$PATH"
@@ -203,11 +231,26 @@ jobs:
       - name: Bench
         env:
           LEVELS: ${{ inputs.levels }}
+          OS9: ${{ matrix.os9 }}
         run: |
+          # This job's share of the levels: the os9-* ones, or the rest.
+          mine=""
+          IFS=, read -ra all <<< "${LEVELS:-$DEFAULT_LEVELS}"
+          for lvl in "${all[@]}"; do
+            case "$lvl" in os9-*) is_os9=true ;; *) is_os9=false ;; esac
+            [ "$is_os9" = "$OS9" ] && mine="${mine:+$mine,}$lvl"
+          done
+          if [ -z "$mine" ]; then
+            echo "No levels for this job."
+            echo "No levels for this job." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "Levels: $mine"
           # Two levels build at a time, each with ninja's own parallelism;
-          # the tests of every level then share one pool.
+          # the tests of every bare-machine level then share one pool, and
+          # the OS-9 levels run side by side.  Every row is recorded as CI's.
           ./scripts/bench-parallel.sh \
-              --levels "${LEVELS:-$DEFAULT_LEVELS}" --fast \
+              --levels "$mine" --fast --record-tag ci \
               --build-jobs 2 --test-jobs "$(nproc)"
 
       - name: Summary
@@ -215,7 +258,7 @@ jobs:
         run: |
           [ -f "$MC6809_BENCH_DB" ] || { echo "The bench recorded nothing." >> "$GITHUB_STEP_SUMMARY"; exit 0; }
           {
-            echo "### MC6809 bench"
+            echo "### MC6809 bench: ${{ matrix.name }}"
             echo
             "$MC6809_TOOLCHAIN/bin/clang" --version | head -1
             echo
@@ -242,7 +285,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: mc6809-bench-logs
+          name: mc6809-bench-logs-${{ matrix.part }}
           path: |
             /tmp/bench-parallel*.log
             /tmp/picolibc-failures*.log

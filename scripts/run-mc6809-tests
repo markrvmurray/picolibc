@@ -1443,7 +1443,7 @@ def run_multi(args):
             if conn is not None:
                 insert_result(conn, run_ids[lvl], _ledger_name(t),
                               status, -1, 0.0, None,
-                              f"{lvl}{suffix}", None)
+                              recorded_level(lvl, args.tests), None)
         n_fail = sum(1 for _, t in buildfails if t["status"] == "BUILDFAIL")
         print(f"[not built] {len(buildfails) - n_fail} too big, "
               f"{n_fail} failed to build", flush=True)

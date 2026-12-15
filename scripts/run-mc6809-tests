@@ -1090,6 +1090,32 @@ def _llvm_repo(llc_path):
     return str(Path(REPO).parent / "llvm-mc6809")
 
 
+def recorded_level(lvl, tests):
+    """The opt_level a run at LVL is recorded under, in its runs row and in
+    every result.
+
+    "-quick" when --tests filtered the queue down, so the cross-O summary's
+    `MAX(run_id) GROUP BY opt_level` doesn't shadow the most recent FULL run
+    at this level. Quick runs are still recorded (so per-test cycle history
+    works) but kept in a separate taxonomy.
+
+    Then "-TAG" when MC6809_BENCH_RECORD_TAG is set: a run that is not this
+    machine's bench says so in every row it writes (the picolibc CI records
+    as "O0-ci", "os9-Os-ci", ...), so it can never be read as one, nor
+    shadow one, wherever its rows end up."""
+    if not lvl:
+        return lvl
+    if tests:
+        lvl = f"{lvl}-quick"
+    tag = os.environ.get("MC6809_BENCH_RECORD_TAG", "")
+    if tag:
+        if not re.fullmatch(r"[a-z0-9]+", tag):
+            raise SystemExit(f"MC6809_BENCH_RECORD_TAG={tag!r}: "
+                             "lower-case letters and digits only")
+        lvl = f"{lvl}-{tag}"
+    return lvl
+
+
 def insert_run_row(conn, opt_level):
     """Insert one fresh `runs` row tagged with `opt_level`; return run_id.
 
@@ -1378,18 +1404,13 @@ def run_multi(args):
     run_ids = {}
     if args.record:
         conn = ensure_db(Path(args.db))
-        # When --tests filtered the queue down, tag opt_level with a
-        # "-quick" suffix so the cross-O summary's
-        # `MAX(run_id) GROUP BY opt_level` doesn't shadow the most
-        # recent FULL run at this level. Quick runs are still
-        # recorded (so per-test cycle history works) but kept in a
-        # separate taxonomy. (bug #168)
-        suffix = "-quick" if args.tests else ""
+        # Each level's rows go under recorded_level(): "-quick" for a
+        # filtered run, "-TAG" for a run that is not this machine's bench.
         for lvl, _ in pairs:
-            run_ids[lvl] = insert_run_row(conn, f"{lvl}{suffix}")
+            run_ids[lvl] = insert_run_row(conn, recorded_level(lvl, args.tests))
         print("recording to {} as {}".format(
             args.db,
-            ", ".join(f"{lvl}{suffix}=run_id {run_ids[lvl]}"
+            ", ".join(f"{recorded_level(lvl, args.tests)}=run_id {run_ids[lvl]}"
                       for lvl, _ in pairs),
         ), flush=True)
 
@@ -1498,10 +1519,8 @@ def run_multi(args):
                 flog.write("\n")
         if conn is not None:
             with db_lock:
-                # Match the suffix used on the runs row (see insert_run_row
-                # call above) so cross-O summary queries can filter quick
-                # runs out symmetrically. (bug #168)
-                rec_lvl = f"{lvl}-quick" if args.tests else lvl
+                # The same opt_level as the level's runs row.
+                rec_lvl = recorded_level(lvl, args.tests)
                 insert_result(conn, run_ids[lvl], pname, result, rc, dur,
                               cycles, rec_lvl, tb)
 
@@ -1771,10 +1790,7 @@ def main():
 
     conn, run_id = (None, None)
     if args.record:
-        # See run_multi() for the rationale on the -quick suffix.
-        ol = args.opt_level
-        if ol and args.tests:
-            ol = f"{ol}-quick"
+        ol = recorded_level(args.opt_level, args.tests)
         conn, run_id = open_run(Path(args.db), ol)
         print(f"recording to {args.db} as run_id={run_id}", flush=True)
 
@@ -1793,9 +1809,7 @@ def main():
 
     # Bug #237: record build-failed tests up front (no ELF to run).
     if buildfail:
-        rec_ol = args.opt_level
-        if rec_ol and args.tests:
-            rec_ol = f"{rec_ol}-quick"
+        rec_ol = recorded_level(args.opt_level, args.tests)
         for t in buildfail:
             status = t["status"]
             counts[status] += 1
@@ -1897,10 +1911,8 @@ def main():
                 flog.write("\n")
         if conn is not None:
             with db_lock:
-                # Mirror the suffix used on the runs row above. (bug #168)
-                rec_ol = args.opt_level
-                if rec_ol and args.tests:
-                    rec_ol = f"{rec_ol}-quick"
+                # The same opt_level as the runs row.
+                rec_ol = recorded_level(args.opt_level, args.tests)
                 insert_result(conn, run_id, pname, result, rc, dur, cycles,
                               rec_ol, tb)
 

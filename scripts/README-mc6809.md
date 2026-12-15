@@ -64,6 +64,7 @@ nothing assumes a home-directory path.
 | `USIM09BATCH`       | `$USIM/usim09batch`                             | the simulator binary |
 | `MAME_RUNNER`       | `$PICO/../mame/run-mc6809-mame`                 | MAME llvm6309 wrapper (HD6309 only) |
 | `MC6809_BENCH_DB`   | `~/Documents/mc6809-bench/results.sqlite`       | bench results ledger |
+| `MC6809_BENCH_RECORD_TAG` | unset                                     | a tag for a run that is not this machine's bench: every level it records is named with `-TAG` after it (`O0-ci`, `lit-ci`); the same as `bench-parallel.sh --record-tag TAG` |
 | `MC6809_GATE_DIR`   | `~/Documents/mc6809-bench/gate`                 | where `quick-gate` keeps its own ledger, libc function sizes and logs |
 | `MC6809_TOOLCHAIN`  | unset                                           | an installed bundle to use instead of a build tree (its `bin/` becomes `LLVM_BIN`); the ledger then records the commit its `clang` reports, and no build tree's builtins are touched |
 | `BENCH_HD6309_BACKEND` | `usim`                                       | `mame` runs the 6309 levels on MAME |

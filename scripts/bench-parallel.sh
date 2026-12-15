@@ -50,6 +50,12 @@
 #                        Combine with --skip-build --levels O1 for fast
 #                        single-test sanity checks (~5-30s vs ~13min full).
 #                        Bug #168.
+#   --record-tag TAG     record every row of this run under its level's name
+#                        plus "-TAG" (lit as "lit-TAG"): for a run that is
+#                        not this machine's bench, such as the picolibc CI
+#                        ("--record-tag ci" records "O0-ci", "os9-Os-ci").
+#                        Lower-case letters and digits.  Default
+#                        $MC6809_BENCH_RECORD_TAG, else none.
 #   -h, --help           show this header
 #
 # Env:
@@ -397,10 +403,14 @@ level_record_label() {
 }
 
 # The opt_level this run's results for a level are recorded under: its
-# record label, plus the harness's "-quick" when --tests filtered the pool.
+# record label, plus the harness's "-quick" when --tests filtered the pool,
+# plus "-TAG" for --record-tag (the harness's recorded_level()).
 level_recorded_as() {
-  if [ -n "${tests_filter:-}" ]; then echo "$(level_record_label "$1")-quick"
-  else level_record_label "$1"; fi
+  local rec
+  rec="$(level_record_label "$1")"
+  [ -n "${tests_filter:-}" ] && rec="$rec-quick"
+  [ -n "${record_tag:-}" ] && rec="$rec-$record_tag"
+  echo "$rec"
 }
 
 # What a level is set up with. Sets, for LABEL: opts (given to `meson
@@ -686,10 +696,10 @@ _lit_tally() {
   # Idempotent schema migration for bug #191's new column.
   sqlite_bench "ALTER TABLE runs ADD COLUMN llvm_binary_mtime INTEGER;" 2>/dev/null
 
-  local run_id
+  local run_id lit_label="lit${record_tag:+-$record_tag}"
   run_id=$(sqlite_bench "
     INSERT INTO runs (timestamp, llvm_commit, picolibc_commit, usim_commit, host, opt_level, llvm_binary_mtime)
-    VALUES ('$timestamp', '$commit', '$picolibc_commit', '$usim_commit', '$host', 'lit', ${bin_mtime:-NULL});
+    VALUES ('$timestamp', '$commit', '$picolibc_commit', '$usim_commit', '$host', '$lit_label', ${bin_mtime:-NULL});
     SELECT last_insert_rowid();
   ")
 
@@ -699,12 +709,12 @@ _lit_tally() {
   # The pattern is the whole result line, because -v also prints what failing
   # tests said, and that can begin "FAIL: " too.
   local result_line='^(PASS|FAIL|XFAIL|UNRESOLVED|UNSUPPORTED|XPASS|TIMEOUT|FLAKY): .+ :: .+ [(][0-9]+ of [0-9]+[)]$'
-  awk -v rid="$run_id" -v re="$result_line" -v q="'" '
+  awk -v rid="$run_id" -v re="$result_line" -v q="'" -v lbl="$lit_label" '
     $0 ~ re {
       status=$0; sub(/:.*/,"",status)
       tn=$0; sub(/^[A-Z]+: /,"",tn); sub(/ [(][0-9]+ of [0-9]+[)]$/,"",tn)
       gsub(q,q q,tn)
-      printf "INSERT INTO results (run_id, test_name, suite, status, opt_level) VALUES (%s, %s%s%s, %slit-codegen%s, %s%s%s, %slit%s);\n", rid, q, tn, q, q, q, q, status, q, q, q
+      printf "INSERT INTO results (run_id, test_name, suite, status, opt_level) VALUES (%s, %s%s%s, %slit-codegen%s, %s%s%s, %s%s%s);\n", rid, q, tn, q, q, q, q, status, q, q, lbl, q
     }
   ' "$outfile" | sqlite_bench
 
@@ -802,6 +812,7 @@ skip_build=0
 skip_tally=0
 no_preflight=0
 tests_filter=""
+record_tag="${MC6809_BENCH_RECORD_TAG:-}"
 verify_fail=1   # Bug #269: VERIFY>0 at any level fails the bench by default.
                 #          --no-verify-fail keeps the old WARN-only behavior.
 
@@ -819,12 +830,21 @@ while [ $# -gt 0 ]; do
     --no-preflight)     no_preflight=1; shift ;;
     --no-verify-fail)   verify_fail=0; shift ;;
     --tests)            tests_filter="$2"; shift 2 ;;
+    --record-tag)       record_tag="$2"; shift 2 ;;
     -h|--help)          sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)                  echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
 
 IFS=',' read -ra LEVEL_LIST <<< "$levels"
+
+# The tag goes into every opt_level this run records, by the harness as well
+# as here, so it must be one the gates' queries can quote as they stand.
+case "$record_tag" in
+  *[!a-z0-9]*) echo "bench-parallel: --record-tag $record_tag: lower-case letters and digits only" >&2
+               exit 2 ;;
+esac
+export MC6809_BENCH_RECORD_TAG="$record_tag"
 
 # The HD6309 levels were called *-hd6309-mame before the simulator became a
 # separate choice; refuse the old names outright rather than skip them.

@@ -244,6 +244,8 @@ while [ $# -gt 0 ]; do
   [ "$1" = --opt-level ] && { level=$2; break; }
   shift
 done
+# Recorded under the bench's tag, as the real harness's recorded_level() does.
+level="$level${MC6809_BENCH_RECORD_TAG:+-$MC6809_BENCH_RECORD_TAG}"
 # The OS-9 levels' harnesses run at once: wait for the ledger, as the real one does.
 sqlite() { sqlite3 -cmd ".timeout 30000" "$@"; }
 run_id=$(sqlite "$MC6809_BENCH_DB" "INSERT INTO runs (timestamp, opt_level)
@@ -315,6 +317,27 @@ tally_case "two tests pass"               "OK"              0
 tally_case "a filtered run leaves tests out on purpose" ""  0 "" --tests any
 tally_case "two tests pass again"         "OK"              0
 tally_case "so does a run without the slow tests" ""        0 "" --fast
+
+# --- A run recorded under a tag ---------------------------------------------
+
+# Everything such a run writes carries the tag, lit included, and it is
+# compared only with runs under the same tag: the untagged runs above passed
+# two tests, and this run's one is not a test that was "not run".
+before=$(sqlite3 "$work/ledger.sqlite" "SELECT MAX(run_id) FROM runs")
+tally_case "a tagged run is its own series" "" 0 "" --record-tag ci
+labels=$(sqlite3 "$work/ledger.sqlite" "SELECT GROUP_CONCAT(opt_level, ' ') FROM
+  (SELECT DISTINCT opt_level FROM runs WHERE run_id > $before ORDER BY opt_level)")
+[ "$labels" = "gate-test-ci lit-ci" ]
+check "a tagged run writes only tagged rows (got: $labels)" 0 "" $?
+n=$(sqlite3 "$work/ledger.sqlite" "SELECT COUNT(*) FROM results r JOIN runs USING(run_id)
+  WHERE run_id > $before AND r.opt_level <> runs.opt_level")
+[ "$n" = 0 ]
+check "a tagged run's results carry its tag" 0 "" $?
+tally_case "a FAIL in a tagged run is counted" "FAIL" 1 "gate-test-ci had 1 FAIL" --record-tag ci
+MC6809_BENCH_RECORD_TAG=ci STUB_LIT_MODE=pass STUB_TALLY="" run_bench
+check "the tag can come from the environment" 0 "gate-test-ci" $?
+STUB_LIT_MODE=pass run_bench --record-tag "C I"
+check "a tag the queries cannot quote is refused" 2 "lower-case letters and digits only" $?
 
 # --- Why a test did not build -------------------------------------------------
 
